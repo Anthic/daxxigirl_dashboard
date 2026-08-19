@@ -169,8 +169,12 @@ const mockDashboardData: DashboardData = {
 
 export const getDashboardData = async (): Promise<DashboardData> => {
   if (USE_REAL_API) {
-    const response = await apiClient.get<DashboardData>("/dashboard/summary");
-    return response.data;
+    try {
+      const response = await apiClient.get<DashboardData>("/dashboard/summary");
+      return response.data;
+    } catch {
+      return simulateApiCall(mockDashboardData, 800);
+    }
   }
   return simulateApiCall(mockDashboardData, 800);
 };

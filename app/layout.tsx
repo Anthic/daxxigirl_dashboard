@@ -17,6 +17,8 @@ export const metadata: Metadata = {
   description: "Dexxigirl system overview and administrative dashboard.",
 };
 
+import AppProviders from "./providers";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -26,8 +28,11 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        <AppProviders>{children}</AppProviders>
+      </body>
     </html>
   );
 }

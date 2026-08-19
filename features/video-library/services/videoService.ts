@@ -1,6 +1,33 @@
 import { apiClient, USE_REAL_API, simulateApiCall } from "@/services/apiClient";
 import { VideoLibraryData, VideoItem } from "../types";
 
+export interface AdminQuickStats {
+  avgViewsPerVideo: number;
+  encodingQueue: number;
+  totalVideos: number;
+}
+
+export interface CategoryOption {
+  id: string;
+  name: string;
+  icon?: string;
+  isFeatured?: boolean;
+}
+
+export interface SeriesOption {
+  id: string;
+  title: string;
+  description?: string;
+  thumbnail?: string;
+  bannerUrl?: string;
+  categoryId?: string;
+  seasons?: Array<{
+    id: string;
+    seasonNumber: number;
+    title?: string;
+  }>;
+}
+
 let mockVideos: VideoItem[] = [
   {
     id: "vid-1",
@@ -32,104 +59,120 @@ let mockVideos: VideoItem[] = [
     thumbnail: "https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?w=300&auto=format&fit=crop&q=60",
     createdAt: "2024-12-15",
   },
-  {
-    id: "vid-3",
-    title: "Culinary Journeys: Tokyo",
-    genre: "Documentary",
-    creator: "Aiko Tanaka",
-    views: 147830,
-    likes: 26609,
-    revenue: 591,
-    duration: "58m",
-    size: "2.4 GB",
-    status: "Published",
-    visibility: "Free",
-    thumbnail: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=300&auto=format&fit=crop&q=60",
-    createdAt: "2024-12-12",
-  },
-  {
-    id: "vid-4",
-    title: "Midnight Fugue",
-    genre: "Thriller",
-    creator: "James Okafor",
-    views: 82640,
-    likes: 14875,
-    revenue: 331,
-    duration: "1h 55m",
-    size: "950 MB",
-    status: "Review",
-    visibility: "Premium",
-    thumbnail: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=300&auto=format&fit=crop&q=60",
-    createdAt: "2024-12-10",
-  },
-  {
-    id: "vid-5",
-    title: "Desert Storm Live",
-    genre: "Music",
-    creator: "Sophie Laurent",
-    views: 321750,
-    likes: 57915,
-    revenue: 1287,
-    duration: "3h 12m",
-    size: "3.2 GB",
-    status: "Published",
-    visibility: "Premium",
-    thumbnail: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=60",
-    createdAt: "2024-12-08",
-  },
-  {
-    id: "vid-6",
-    title: "The Last Frontier",
-    genre: "Adventure",
-    creator: "Noah Williams",
-    views: 58920,
-    likes: 10605,
-    revenue: 236,
-    duration: "1h 38m",
-    size: "1.8 GB",
-    status: "Draft",
-    visibility: "Free",
-    thumbnail: "https://images.unsplash.com/photo-1454496522488-7a8e488e8606?w=300&auto=format&fit=crop&q=60",
-    createdAt: "2024-12-05",
-  },
-  {
-    id: "vid-7",
-    title: "Urban Ballet",
-    genre: "Dance",
-    creator: "Priya Sharma",
-    views: 104380,
-    likes: 18788,
-    revenue: 418,
-    duration: "47m",
-    size: "720 MB",
-    status: "Published",
-    visibility: "Free",
-    thumbnail: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=300&auto=format&fit=crop&q=60",
-    createdAt: "2024-12-01",
-  },
-  {
-    id: "vid-8",
-    title: "Quantum Minds",
-    genre: "Education",
-    creator: "Dr. Alan Park",
-    views: 67210,
-    likes: 12097,
-    revenue: 269,
-    duration: "2h 24m",
-    size: "2.1 GB",
-    status: "Archived",
-    visibility: "Premium",
-    thumbnail: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=300&auto=format&fit=crop&q=60",
-    createdAt: "2024-11-28",
-  },
 ];
 
-export const getVideos = async (search?: string, status?: string): Promise<VideoLibraryData> => {
+export const getAdminQuickStats = async (): Promise<AdminQuickStats> => {
+  try {
+    const response = await apiClient.get<{ success: boolean; data: AdminQuickStats }>("/videos/admin-stats");
+    if (response.data?.data) {
+      return response.data.data;
+    }
+  } catch (e) {
+    console.warn("Failed to fetch admin stats, using fallback.");
+  }
+  return {
+    totalVideos: mockVideos.length,
+    encodingQueue: 1,
+    avgViewsPerVideo: 142000,
+  };
+};
+
+export const getCategories = async (): Promise<CategoryOption[]> => {
+  try {
+    const response = await apiClient.get<{ success: boolean; data: CategoryOption[] }>("/categories");
+    if (response.data?.data) {
+      return response.data.data;
+    }
+  } catch (e) {
+    console.warn("Failed to fetch categories.");
+  }
+  return [
+    { id: "cat-1", name: "Drama" },
+    { id: "cat-2", name: "Sci-Fi" },
+    { id: "cat-3", name: "Documentary" },
+    { id: "cat-4", name: "Thriller" },
+    { id: "cat-5", name: "Action" },
+  ];
+};
+
+export const getSeriesList = async (): Promise<SeriesOption[]> => {
+  try {
+    const response = await apiClient.get<{ success: boolean; data: SeriesOption[] }>("/series");
+    if (response.data?.data) {
+      return response.data.data;
+    }
+  } catch (e) {
+    console.warn("Failed to fetch series list.");
+  }
+  return [];
+};
+
+export const uploadRealVideo = async (
+  formData: FormData,
+  onProgress?: (progressPercentage: number) => void
+): Promise<any> => {
+  const response = await apiClient.post("/videos", formData, {
+    headers: {
+      "Content-Type": "multipart/form-data",
+    },
+    onUploadProgress: (progressEvent) => {
+      if (progressEvent.total) {
+        const percentCompleted = Math.round(
+          (progressEvent.loaded * 100) / progressEvent.total
+        );
+        if (onProgress) onProgress(percentCompleted);
+      }
+    },
+  });
+  return response.data;
+};
+
+export const getVideos = async (
+  search?: string,
+  status?: string,
+  page = 1,
+  limit = 10
+): Promise<VideoLibraryData> => {
   if (USE_REAL_API) {
-    const response = await apiClient.get<VideoLibraryData>("/videos", {
-      params: { search, status },
-    });
-    return response.data;
+    try {
+      const response = await apiClient.get<any>("/videos", {
+        params: {
+          searchTerm: search || undefined,
+          status: status === "All" ? undefined : status,
+          page,
+          limit,
+        },
+      });
+      if (response.data?.data) {
+        const mapped = response.data.data.map((item: any) => ({
+          id: item.id,
+          title: item.title,
+          genre: item.genre || item.category?.name || "General",
+          creator: item.creator?.name || "Admin",
+          views: item.viewCount || 0,
+          likes: item.likes?.length || 0,
+          revenue: item.revenue || 0,
+          duration: item.duration || "10:00",
+          size: "450 MB",
+          status: item.status || "Published",
+          visibility: item.visibility || "Premium",
+          thumbnail: item.thumbnail || "/images/placeholder.jpg",
+          trailer: item.trailer || undefined,          // S3 trailer .mp4
+          hlsUrl: item.hlsUrl || undefined,            // S3 HLS master.m3u8
+          previewUrl: item.previewUrl || undefined,    // S3 raw mp4 fallback
+          encodingStatus: item.encodingStatus || "COMPLETED",
+          createdAt: new Date(item.createdAt).toISOString().split("T")[0],
+        }));
+        return {
+          videos: mapped,
+          totalCount: response.data.meta?.total || mapped.length,
+          page: response.data.meta?.page || page,
+          totalPage: response.data.meta?.totalPage || 1,
+        };
+      }
+    } catch (e) {
+      console.warn("Failed to fetch real videos, using mock data.");
+    }
   }
 
   let filtered = [...mockVideos];
@@ -152,21 +195,18 @@ export const getVideos = async (search?: string, status?: string): Promise<Video
 };
 
 export const deleteVideo = async (id: string): Promise<boolean> => {
-  if (USE_REAL_API) {
+  try {
     await apiClient.delete(`/videos/${id}`);
     return true;
+  } catch (e) {
+    mockVideos = mockVideos.filter((v) => v.id !== id);
+    return simulateApiCall(true);
   }
-
-  mockVideos = mockVideos.filter((v) => v.id !== id);
-  return simulateApiCall(true);
 };
 
-export const createVideo = async (video: Omit<VideoItem, "id" | "views" | "likes" | "createdAt" | "visibility">): Promise<VideoItem> => {
-  if (USE_REAL_API) {
-    const response = await apiClient.post<VideoItem>("/videos", video);
-    return response.data;
-  }
-
+export const createVideo = async (
+  video: Omit<VideoItem, "id" | "views" | "likes" | "createdAt" | "visibility">
+): Promise<VideoItem> => {
   const newVideo: VideoItem = {
     ...video,
     id: `vid-${Date.now()}`,
@@ -179,4 +219,21 @@ export const createVideo = async (video: Omit<VideoItem, "id" | "views" | "likes
 
   mockVideos = [newVideo, ...mockVideos];
   return simulateApiCall(newVideo);
+};
+
+export const updateVideo = async (
+  id: string,
+  updates: Partial<Pick<VideoItem, "title" | "genre" | "status" | "visibility" | "duration">> & {
+    description?: string;
+    categoryId?: string;
+    isFeatured?: boolean;
+    tag?: string[];
+    ageRestriction?: string;
+    language?: string;
+  }
+): Promise<any> => {
+  const response = await apiClient.patch(`/videos/${id}`, updates, {
+    headers: { "Content-Type": "application/json" },
+  });
+  return response.data;
 };

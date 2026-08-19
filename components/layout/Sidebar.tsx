@@ -78,8 +78,21 @@ const menuItems = [
   },
 ];
 
+import { useAuth } from "@/components/providers/AuthProvider";
+
 export default function Sidebar() {
   const pathname = usePathname();
+  const { user, logout } = useAuth();
+
+  const userInitials =
+    user?.firstName || user?.lastName
+      ? `${user?.firstName?.[0] || ""}${user?.lastName?.[0] || ""}`.toUpperCase()
+      : "AD";
+
+  const displayName =
+    user?.firstName || user?.lastName
+      ? `${user.firstName || ""} ${user.lastName || ""}`.trim()
+      : user?.email || "Admin User";
 
   return (
     <aside className="w-64 bg-[#0c0c0e] border-r border-[#1e1e24] flex flex-col h-screen text-zinc-400 select-none shrink-0 overflow-y-auto">
@@ -138,20 +151,18 @@ export default function Sidebar() {
         {/* User Card */}
         <div className="flex items-center gap-3 p-3 rounded-xl bg-zinc-900/40 border border-[#1e1e24]">
           <div className="w-10 h-10 rounded-full bg-[#e0b343] flex items-center justify-center text-zinc-950 font-bold text-sm shrink-0">
-            SA
+            {userInitials}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-zinc-200 truncate">Super Admin</p>
-            <p className="text-xs text-zinc-500 truncate">admin@luxestream.com</p>
+            <p className="text-sm font-semibold text-zinc-200 truncate">{displayName}</p>
+            <p className="text-xs text-zinc-500 truncate">{user?.email || "admin@dexxigirl.com"}</p>
           </div>
         </div>
 
         {/* Logout */}
         <button
-          onClick={() => {
-            alert("Logging out...");
-          }}
-          className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-zinc-900/50 hover:text-zinc-200 transition-all text-zinc-500"
+          onClick={logout}
+          className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-zinc-900/50 hover:text-zinc-200 transition-all text-zinc-500 cursor-pointer"
         >
           <FiLogOut size={18} />
           <span>Logout</span>

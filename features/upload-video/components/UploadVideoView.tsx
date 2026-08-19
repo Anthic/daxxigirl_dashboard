@@ -1,32 +1,80 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createVideo, getVideos, deleteVideo } from "../../video-library/services/videoService";
+import {
+  createVideo,
+  deleteVideo,
+  getAdminQuickStats,
+  getCategories,
+  getSeriesList,
+  getVideos,
+  uploadRealVideo,
+  updateVideo,
+  AdminQuickStats,
+  CategoryOption,
+  SeriesOption,
+} from "../../video-library/services/videoService";
 import { VideoItem } from "../../video-library/types";
 import { LuLoader } from "react-icons/lu";
-import { FiVideo, FiImage, FiPlay, FiFileText, FiSend, FiCheckCircle, FiEdit2, FiTrash2 } from "react-icons/fi";
+import {
+  FiVideo,
+  FiImage,
+  FiPlay,
+  FiFileText,
+  FiSend,
+  FiCheckCircle,
+  FiTrash2,
+  FiSearch,
+  FiFilter,
+  FiChevronLeft,
+  FiChevronRight,
+  FiEdit2,
+  FiX,
+  FiEye,
+} from "react-icons/fi";
+import { toast } from "sonner";
+import VideoPreviewModal from "@/components/ui/VideoPreviewModal";
+import { useVideoPreview } from "@/hooks/useVideoPreview";
 
 export default function UploadVideoView() {
   const router = useRouter();
-  
+
   // Tab states
   const [activeTab, setActiveTab] = useState<"Upload New Video" | "Manage Videos">("Upload New Video");
 
   // Video management list state
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+
+  // Dynamic Metadata Lists
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [seriesList, setSeriesList] = useState<SeriesOption[]>([]);
+  const [quickStats, setQuickStats] = useState<AdminQuickStats>({
+    totalVideos: 0,
+    encodingQueue: 0,
+    avgViewsPerVideo: 0,
+  });
 
   // Form states
   const [title, setTitle] = useState("");
   const [publishDate, setPublishDate] = useState("");
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("");
-  const [genre, setGenre] = useState("");
-  const [language, setLanguage] = useState("");
-  const [ageRestriction, setAgeRestriction] = useState("");
-  const [visibility, setVisibility] = useState("");
-  const [tags, setTags] = useState(["drama", "drama"]);
+  const [categoryId, setCategoryId] = useState("");
+  const [genre, setGenre] = useState("Drama");
+  const [language, setLanguage] = useState("English");
+  const [ageRestriction, setAgeRestriction] = useState("18+");
+  const [duration, setDuration] = useState("12:00");
+  const [tags, setTags] = useState<string[]>(["drama", "trending"]);
+
+  // Series & Episode selection
+  const [selectedSeriesId, setSelectedSeriesId] = useState("");
+  const [selectedSeasonId, setSelectedSeasonId] = useState("");
 
   // Toggle states
   const [featured, setFeatured] = useState(false);
@@ -42,12 +90,51 @@ export default function UploadVideoView() {
   const [progress, setProgress] = useState(0);
   const [completed, setCompleted] = useState(false);
 
+  // Edit modal state
+  const [editVideo, setEditVideo] = useState<VideoItem | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editGenre, setEditGenre] = useState("");
+  const [editStatus, setEditStatus] = useState("");
+  const [editVisibility, setEditVisibility] = useState("");
+  const [editDuration, setEditDuration] = useState("");
+
+  // Video preview modal — reusable hook
+  const { previewVideo, openPreview, closePreview } = useVideoPreview();
+
+  // Fetch quick stats, categories, and series on mount
+  const fetchInitialData = async () => {
+    try {
+      const [statsData, catData, seriesData] = await Promise.all([
+        getAdminQuickStats(),
+        getCategories(),
+        getSeriesList(),
+      ]);
+      setQuickStats(statsData);
+      setCategories(catData);
+      setSeriesList(seriesData);
+      if (catData.length > 0 && !categoryId) {
+        setCategoryId(catData[0].id);
+      }
+    } catch (e) {
+      console.error("Error loading upload initial data:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchInitialData();
+  }, []);
+
   // Fetch videos for the Manage Videos tab
-  const loadManageVideos = async () => {
+  const loadManageVideos = async (page = 1, search = searchQuery, status = statusFilter) => {
     setLoadingVideos(true);
     try {
-      const data = await getVideos();
+      const data = await getVideos(search, status, page, 10);
       setVideos(data.videos);
+      setTotalCount(data.totalCount);
+      setTotalPages(data.totalPage || 1);
+      setCurrentPage(page);
     } catch (e) {
       console.error(e);
     } finally {
@@ -57,9 +144,9 @@ export default function UploadVideoView() {
 
   useEffect(() => {
     if (activeTab === "Manage Videos") {
-      loadManageVideos();
+      loadManageVideos(currentPage, searchQuery, statusFilter);
     }
-  }, [activeTab]);
+  }, [activeTab, currentPage, statusFilter]);
 
   // Handlers for file selections
   const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -83,48 +170,74 @@ export default function UploadVideoView() {
     }
   };
 
-  const handlePublishSubmit = async (e: React.FormEvent) => {
+  const handlePublishSubmit = async (e: React.FormEvent, statusOverride?: string) => {
     e.preventDefault();
-    if (!videoFile && title.length === 0) {
-      alert("Please select a video file or enter a title.");
+
+    if (!videoFile) {
+      toast.error("Please select a main video file.");
+      return;
+    }
+    if (!thumbnailFile) {
+      toast.error("Please select a thumbnail image file.");
+      return;
+    }
+    if (!trailerFile) {
+      toast.error("Please select a trailer video file.");
+      return;
+    }
+    if (!categoryId) {
+      toast.error("Please select a Category.");
       return;
     }
 
     setUploading(true);
-    setProgress(0);
+    setProgress(10);
 
-    // Progress simulation
-    const interval = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          finishUpload();
-          return 100;
-        }
-        return prev + 10;
-      });
-    }, 200);
-  };
-
-  const finishUpload = async () => {
     try {
-      await createVideo({
-        title: title || "New Video",
-        creator: "Super Admin",
+      const formData = new FormData();
+      formData.append("video", videoFile);
+      formData.append("thumbnail", thumbnailFile);
+      formData.append("trailer", trailerFile);
+
+      const metadata = {
+        title: title || videoFile.name,
+        description: description || "New video release",
+        categoryId: categoryId,
         genre: genre || "Drama",
-        status: "Published",
-        duration: "12:00",
-        size: "450 MB",
-        thumbnail: "https://images.unsplash.com/photo-1492691527719-9d1e07e534b4?w=300&auto=format&fit=crop&q=60",
-      });
+        language: language || "English",
+        ageRestriction: ageRestriction || "18+",
+        visibility: premium ? "PREMIUM" : "FREE",
+        status: statusOverride || "PUBLISH",
+        isFeatured: featured,
+        tag: tags,
+        duration: duration || "12:00",
+        seasonId: selectedSeasonId || undefined,
+        publishedDate: publishDate || new Date().toISOString(),
+      };
+
+      formData.append("data", JSON.stringify(metadata));
+
+      await uploadRealVideo(formData, (pct) => setProgress(pct));
+
       setCompleted(true);
+      toast.success("Video uploaded! HLS encoding in progress in background.");
+
+      // Refresh Quick Stats & Reset Form
+      await fetchInitialData();
+      setTitle("");
+      setDescription("");
+      setVideoFile(null);
+      setThumbnailFile(null);
+      setTrailerFile(null);
+
       setTimeout(() => {
         setCompleted(false);
         setUploading(false);
+        setCurrentPage(1);
         setActiveTab("Manage Videos");
-      }, 1000);
-    } catch (e) {
-      console.error(e);
+      }, 1200);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to upload video. Please try again.");
       setUploading(false);
     }
   };
@@ -133,41 +246,114 @@ export default function UploadVideoView() {
     if (confirm("Are you sure you want to delete this video?")) {
       const success = await deleteVideo(id);
       if (success) {
-        loadManageVideos();
+        toast.success("Video deleted successfully.");
+        await fetchInitialData();
+        loadManageVideos(currentPage);
       }
     }
   };
 
+  const openEdit = (video: VideoItem) => {
+    setEditVideo(video);
+    setEditTitle(video.title);
+    setEditDescription("");
+    setEditGenre(video.genre);
+    setEditStatus(video.status);
+    setEditVisibility(video.visibility);
+    setEditDuration(video.duration);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editVideo) return;
+    setEditSaving(true);
+    try {
+      await updateVideo(editVideo.id, {
+        title: editTitle,
+        genre: editGenre,
+        status: editStatus as any,
+        visibility: editVisibility as any,
+        duration: editDuration,
+      });
+      toast.success("Video updated successfully.");
+      setEditVideo(null);
+      loadManageVideos(currentPage);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update video.");
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  // openPreview and closePreview come from useVideoPreview() hook above
+
+  const renderEncodingBadge = (encodingStatus?: string) => {
+    switch (encodingStatus) {
+      case "PROCESSING":
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 animate-pulse flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping" />
+            Encoding...
+          </span>
+        );
+      case "PENDING":
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-600">
+            Pending
+          </span>
+        );
+      case "FAILED":
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+            Failed
+          </span>
+        );
+      case "COMPLETED":
+      case "READY":
+      default:
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+            HLS Ready
+          </span>
+        );
+    }
+  };
+
+  // Selected series object for episode dropdown
+  const activeSeries = seriesList.find((s) => s.id === selectedSeriesId);
+
   return (
+    <>
     <div className="space-y-6">
       {/* Header Toggle Navigation */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => setActiveTab("Upload New Video")}
-          className={`px-5 py-2 rounded-xl text-xs font-bold transition-all ${
-            activeTab === "Upload New Video"
-              ? "bg-[#e0b343] text-zinc-950 shadow-sm"
-              : "bg-[#f3f4f6] hover:bg-zinc-200/80 text-zinc-500"
-          }`}
-        >
-          Upload New Video
-        </button>
-        <button
-          onClick={() => setActiveTab("Manage Videos")}
-          className={`px-5 py-2 rounded-xl text-xs font-bold transition-all ${
-            activeTab === "Manage Videos"
-              ? "bg-[#e0b343] text-zinc-950 shadow-sm"
-              : "bg-[#f3f4f6] hover:bg-zinc-200/80 text-zinc-500"
-          }`}
-        >
-          Manage Videos
-        </button>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setActiveTab("Upload New Video")}
+            className={`px-5 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === "Upload New Video"
+                ? "bg-[#e0b343] text-zinc-950 shadow-sm"
+                : "bg-[#f3f4f6] hover:bg-zinc-200/80 text-zinc-500"
+            }`}
+          >
+            Upload New Video
+          </button>
+          <button
+            onClick={() => setActiveTab("Manage Videos")}
+            className={`px-5 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === "Manage Videos"
+                ? "bg-[#e0b343] text-zinc-950 shadow-sm"
+                : "bg-[#f3f4f6] hover:bg-zinc-200/80 text-zinc-500"
+            }`}
+          >
+            Manage Videos
+          </button>
+        </div>
       </div>
 
       {activeTab === "Upload New Video" ? (
         <>
           {!uploading && !completed ? (
-            <form onSubmit={handlePublishSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+            <form onSubmit={(e) => handlePublishSubmit(e, "PUBLISH")} className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
               {/* LEFT COLUMN: Details + Files */}
               <div className="lg:col-span-2 space-y-8 bg-white p-6 rounded-3xl border border-zinc-200/50 shadow-sm">
                 {/* Section: Video Details */}
@@ -217,31 +403,69 @@ export default function UploadVideoView() {
                     <div className="flex flex-col gap-2">
                       <label className="text-xs font-bold text-zinc-400">Category</label>
                       <select
-                        value={category}
-                        onChange={(e) => setCategory(e.target.value)}
-                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-500 bg-white"
+                        value={categoryId}
+                        onChange={(e) => setCategoryId(e.target.value)}
+                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-700 bg-white"
+                        required
                       >
-                        <option value="">Select Category</option>
-                        <option value="Drama">Drama</option>
-                        <option value="Sci-Fi">Sci-Fi</option>
-                        <option value="Documentary">Documentary</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
                     {/* Genre */}
                     <div className="flex flex-col gap-2">
                       <label className="text-xs font-bold text-zinc-400">Genre</label>
-                      <select
+                      <input
+                        type="text"
+                        placeholder="e.g. Drama, Sci-Fi, Thriller"
                         value={genre}
                         onChange={(e) => setGenre(e.target.value)}
-                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-500 bg-white"
+                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-800"
+                      />
+                    </div>
+
+                    {/* Series Selection (Optional) */}
+                    <div className="flex flex-col gap-2">
+                      <label className="text-xs font-bold text-zinc-400">Series (Optional)</label>
+                      <select
+                        value={selectedSeriesId}
+                        onChange={(e) => {
+                          setSelectedSeriesId(e.target.value);
+                          setSelectedSeasonId("");
+                        }}
+                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-700 bg-white"
                       >
-                        <option value="">Select Genre</option>
-                        <option value="Drama">Drama</option>
-                        <option value="Sci-Fi">Sci-Fi</option>
-                        <option value="Documentary">Documentary</option>
+                        <option value="">Standalone Video (No Series)</option>
+                        {seriesList.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.title}
+                          </option>
+                        ))}
                       </select>
                     </div>
+
+                    {/* Season / Episode Selection */}
+                    {activeSeries && activeSeries.seasons && activeSeries.seasons.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        <label className="text-xs font-bold text-zinc-400">Season / Episode Assignment</label>
+                        <select
+                          value={selectedSeasonId}
+                          onChange={(e) => setSelectedSeasonId(e.target.value)}
+                          className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-700 bg-white"
+                        >
+                          <option value="">Select Season</option>
+                          {activeSeries.seasons.map((season) => (
+                            <option key={season.id} value={season.id}>
+                              Season {season.seasonNumber} {season.title ? `- ${season.title}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
                     {/* Language */}
                     <div className="flex flex-col gap-2">
@@ -249,12 +473,13 @@ export default function UploadVideoView() {
                       <select
                         value={language}
                         onChange={(e) => setLanguage(e.target.value)}
-                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-500 bg-white"
+                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-700 bg-white"
                       >
-                        <option value="">Select Language</option>
                         <option value="English">English</option>
                         <option value="Spanish">Spanish</option>
                         <option value="Japanese">Japanese</option>
+                        <option value="German">German</option>
+                        <option value="French">French</option>
                       </select>
                     </div>
 
@@ -264,27 +489,24 @@ export default function UploadVideoView() {
                       <select
                         value={ageRestriction}
                         onChange={(e) => setAgeRestriction(e.target.value)}
-                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-500 bg-white"
+                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-700 bg-white"
                       >
-                        <option value="">Select Restriction</option>
                         <option value="13+">13+</option>
                         <option value="16+">16+</option>
                         <option value="18+">18+</option>
                       </select>
                     </div>
 
-                    {/* Visibility */}
+                    {/* Duration */}
                     <div className="flex flex-col gap-2">
-                      <label className="text-xs font-bold text-zinc-400">Visibility</label>
-                      <select
-                        value={visibility}
-                        onChange={(e) => setVisibility(e.target.value)}
-                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-500 bg-white"
-                      >
-                        <option value="">Select Visibility</option>
-                        <option value="Public">Public</option>
-                        <option value="Private">Private</option>
-                      </select>
+                      <label className="text-xs font-bold text-zinc-400">Duration (hh:mm)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 01:45"
+                        value={duration}
+                        onChange={(e) => setDuration(e.target.value)}
+                        className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-sm font-semibold text-zinc-800"
+                      />
                     </div>
 
                     {/* Tags */}
@@ -327,7 +549,7 @@ export default function UploadVideoView() {
 
                 {/* Section: Media Files */}
                 <div className="space-y-6 pt-6 border-t border-zinc-100">
-                  <h3 className="text-base font-bold text-zinc-950">Media Files</h3>
+                  <h3 className="text-base font-bold text-zinc-950">Media Files (Required)</h3>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {/* Upload Video File */}
@@ -342,7 +564,7 @@ export default function UploadVideoView() {
                         <FiVideo size={20} />
                       </div>
                       <p className="text-xs font-bold text-zinc-800 mt-3 truncate max-w-full px-2">
-                        {videoFile ? videoFile.name : "Upload Video File"}
+                        {videoFile ? videoFile.name : "Upload Main Video"}
                       </p>
                     </div>
 
@@ -358,7 +580,7 @@ export default function UploadVideoView() {
                         <FiImage size={20} />
                       </div>
                       <p className="text-xs font-bold text-zinc-500 mt-3 truncate max-w-full px-2">
-                        {thumbnailFile ? thumbnailFile.name : "Upload Thumbnail"}
+                        {thumbnailFile ? thumbnailFile.name : "Upload Thumbnail Image"}
                       </p>
                     </div>
 
@@ -374,7 +596,7 @@ export default function UploadVideoView() {
                         <FiPlay size={20} />
                       </div>
                       <p className="text-xs font-bold text-zinc-500 mt-3 truncate max-w-full px-2">
-                        {trailerFile ? trailerFile.name : "Upload Trailer"}
+                        {trailerFile ? trailerFile.name : "Upload Trailer Video"}
                       </p>
                     </div>
                   </div>
@@ -418,15 +640,16 @@ export default function UploadVideoView() {
                   {/* Action Buttons */}
                   <div className="flex gap-3 pt-2">
                     <button
-                      type="submit"
-                      className="flex-1 flex items-center justify-center gap-1.5 bg-[#e0b343] hover:bg-[#c5a85a] text-zinc-950 font-bold px-3 py-2.5 rounded-xl text-xs transition-all shadow-md shadow-[rgba(197,168,90,0.1)]"
+                      type="button"
+                      onClick={(e) => handlePublishSubmit(e, "DRAFT")}
+                      className="flex-1 flex items-center justify-center gap-1.5 bg-zinc-200 hover:bg-zinc-300 text-zinc-800 font-bold px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer"
                     >
                       <FiFileText size={14} />
-                      <span>Save as Draft</span>
+                      <span>Save Draft</span>
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 flex items-center justify-center gap-1.5 bg-[#e0b343] hover:bg-[#c5a85a] text-zinc-950 font-bold px-3 py-2.5 rounded-xl text-xs transition-all shadow-md shadow-[rgba(197,168,90,0.1)]"
+                      className="flex-1 flex items-center justify-center gap-1.5 bg-[#e0b343] hover:bg-[#c5a85a] text-zinc-950 font-bold px-3 py-2.5 rounded-xl text-xs transition-all shadow-md shadow-[rgba(197,168,90,0.1)] cursor-pointer"
                     >
                       <FiSend size={14} />
                       <span>Publish Now</span>
@@ -440,20 +663,16 @@ export default function UploadVideoView() {
 
                   <div className="space-y-3.5 text-xs font-bold">
                     <div className="flex items-center justify-between">
-                      <span className="text-zinc-400">Avg. Upload Time</span>
-                      <span className="text-[#c5a85a]">4.2 min</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-zinc-400">Avg. Views/Day</span>
-                      <span className="text-[#c5a85a]">12,400</span>
+                      <span className="text-zinc-400">Total Videos</span>
+                      <span className="text-[#c5a85a] font-extrabold">{quickStats.totalVideos}</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-zinc-400">Encoding Queue</span>
-                      <span className="text-[#c5a85a]">3 videos</span>
+                      <span className="text-[#c5a85a] font-extrabold">{quickStats.encodingQueue} processing</span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-zinc-400">Storage Left</span>
-                      <span className="text-[#c5a85a]">430 GB</span>
+                      <span className="text-zinc-400">Avg. Views/Video</span>
+                      <span className="text-[#c5a85a] font-extrabold">{quickStats.avgViewsPerVideo.toLocaleString()}</span>
                     </div>
                   </div>
                 </div>
@@ -464,7 +683,7 @@ export default function UploadVideoView() {
               <LuLoader size={48} className="text-[#c5a85a] animate-spin mb-6" />
               <h3 className="text-lg font-bold text-zinc-800">Uploading Video Asset...</h3>
               <p className="text-xs font-semibold text-zinc-400 mt-1">
-                Please keep this window open. Do not refresh.
+                Transcoding and HLS packaging will begin immediately after upload.
               </p>
 
               <div className="w-full bg-zinc-100 h-2.5 rounded-full overflow-hidden mt-6 border border-zinc-200/50">
@@ -480,14 +699,55 @@ export default function UploadVideoView() {
               <FiCheckCircle size={54} className="text-[#38c186] mb-6 animate-bounce" />
               <h3 className="text-xl font-bold text-zinc-800">Upload Complete!</h3>
               <p className="text-sm font-semibold text-zinc-400 mt-1.5">
-                Your details have been successfully published. Redirecting to Library...
+                Your video asset has been sent to the backend. Redirecting to Library...
               </p>
             </div>
           )}
         </>
       ) : (
         /* MANAGE VIDEOS TAB CONTENT */
-        <div className="bg-white p-6 rounded-3xl border border-zinc-200/50 shadow-sm overflow-hidden">
+        <div className="bg-white p-6 rounded-3xl border border-zinc-200/50 shadow-sm overflow-hidden space-y-6">
+          {/* Controls: Search & Status Filter */}
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4 border-b border-zinc-100 pb-4">
+            {/* Search Input */}
+            <div className="relative flex items-center w-full md:w-80">
+              <span className="absolute left-3.5 text-zinc-400">
+                <FiSearch size={16} />
+              </span>
+              <input
+                type="text"
+                placeholder="Search by video title..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  loadManageVideos(1, e.target.value, statusFilter);
+                }}
+                className="w-full bg-zinc-100/70 border border-transparent rounded-2xl py-2 pl-10 pr-4 focus:outline-none focus:border-[#e0b343] focus:bg-white text-xs font-semibold text-zinc-800"
+              />
+            </div>
+
+            {/* Status Filter */}
+            <div className="flex items-center gap-2 w-full md:w-auto">
+              <span className="text-xs font-bold text-zinc-400 flex items-center gap-1">
+                <FiFilter size={14} /> Filter Status:
+              </span>
+              <select
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  loadManageVideos(1, searchQuery, e.target.value);
+                }}
+                className="bg-zinc-100/70 border border-transparent rounded-xl py-1.5 px-3 text-xs font-semibold text-zinc-700 focus:outline-none focus:border-[#e0b343] bg-white"
+              >
+                <option value="All">All Statuses</option>
+                <option value="PUBLISH">Published</option>
+                <option value="DRAFT">Draft</option>
+                <option value="REVIEW">Review</option>
+                <option value="ARCHIVED">Archived</option>
+              </select>
+            </div>
+          </div>
+
           {loadingVideos ? (
             <div className="space-y-4 animate-pulse">
               {[...Array(6)].map((_, i) => (
@@ -496,119 +756,228 @@ export default function UploadVideoView() {
             </div>
           ) : videos.length === 0 ? (
             <div className="py-16 text-center">
-              <p className="text-sm font-bold text-zinc-400">No videos found.</p>
+              <p className="text-sm font-bold text-zinc-400">No videos found matching your filters.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[950px]">
-                <thead>
-                  <tr className="border-b border-zinc-100 text-zinc-400 text-xs font-bold">
-                    <th className="pb-4 font-semibold">Thumbnail</th>
-                    <th className="pb-4 font-semibold">Video Name</th>
-                    <th className="pb-4 font-semibold">Category</th>
-                    <th className="pb-4 font-semibold">Views</th>
-                    <th className="pb-4 font-semibold">Likes</th>
-                    <th className="pb-4 font-semibold">Revenue</th>
-                    <th className="pb-4 font-semibold">Upload Date</th>
-                    <th className="pb-4 font-semibold">Status</th>
-                    <th className="pb-4 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100/50">
-                  {videos.map((video) => (
-                    <tr key={video.id} className="hover:bg-zinc-50/30 transition-colors group">
-                      {/* Thumbnail */}
-                      <td className="py-3.5 whitespace-nowrap">
-                        <div className="w-16 h-10 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-100 shrink-0 relative">
-                          <img src={video.thumbnail} alt={video.title} className="w-full h-full object-cover" />
-                        </div>
-                      </td>
-
-                      {/* Video Name */}
-                      <td className="py-3.5 whitespace-nowrap text-sm font-bold text-zinc-900 pr-4">
-                        {video.title}
-                      </td>
-
-                      {/* Category */}
-                      <td className="py-3.5 whitespace-nowrap text-xs font-semibold text-zinc-400 pr-4">
-                        {video.genre}
-                      </td>
-
-                      {/* Views */}
-                      <td className="py-3.5 whitespace-nowrap text-sm font-bold text-[#c5a85a] pr-4">
-                        {video.views.toLocaleString()}
-                      </td>
-
-                      {/* Likes */}
-                      <td className="py-3.5 whitespace-nowrap text-xs font-semibold text-zinc-500 pr-4">
-                        {video.likes.toLocaleString()}
-                      </td>
-
-                      {/* Revenue */}
-                      <td className="py-3.5 whitespace-nowrap text-sm font-bold text-[#38c186] pr-4">
-                        ${(video.revenue || 0).toLocaleString()}
-                      </td>
-
-                      {/* Upload Date */}
-                      <td className="py-3.5 whitespace-nowrap text-xs font-semibold text-zinc-400 pr-4">
-                        {video.createdAt}
-                      </td>
-
-                      {/* Status Badge */}
-                      <td className="py-3.5 whitespace-nowrap pr-4">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${
-                            video.status === "Published"
-                              ? "bg-[#edfbf4] text-[#38c186]"
-                              : video.status === "Review"
-                                ? "bg-amber-50 text-amber-600 border border-amber-100/30"
-                                : video.status === "Draft"
-                                  ? "bg-zinc-100 text-zinc-500"
-                                  : "bg-blue-50 text-blue-600 border border-blue-100/30"
-                          }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              video.status === "Published"
-                                ? "bg-[#38c186]"
-                                : video.status === "Review"
-                                  ? "bg-amber-500"
-                                  : video.status === "Draft"
-                                    ? "bg-zinc-400"
-                                    : "bg-blue-500"
-                            }`}
-                          />
-                          <span>{video.status}</span>
-                        </span>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3.5 whitespace-nowrap text-right">
-                        <div className="flex items-center justify-end gap-2.5">
-                          <button
-                            onClick={() => alert(`Editing ${video.title}...`)}
-                            className="p-1.5 text-zinc-400 hover:text-[#c5a85a] hover:bg-zinc-50 rounded-lg transition-all"
-                            title="Edit"
-                          >
-                            <FiEdit2 size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteVideo(video.id)}
-                            className="p-1.5 text-zinc-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                            title="Delete"
-                          >
-                            <FiTrash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
+            <div className="space-y-6">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[950px]">
+                  <thead>
+                    <tr className="border-b border-zinc-100 text-zinc-400 text-xs font-bold">
+                      <th className="pb-4 font-semibold">Thumbnail</th>
+                      <th className="pb-4 font-semibold">Video Title</th>
+                      <th className="pb-4 font-semibold">Category / Genre</th>
+                      <th className="pb-4 font-semibold">HLS Encoding</th>
+                      <th className="pb-4 font-semibold">Views</th>
+                      <th className="pb-4 font-semibold">Likes</th>
+                      <th className="pb-4 font-semibold">Upload Date</th>
+                      <th className="pb-4 font-semibold">Status</th>
+                      <th className="pb-4 font-semibold text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100/50">
+                    {videos.map((video) => (
+                      <tr key={video.id} className="hover:bg-zinc-50/30 transition-colors group">
+                        <td className="py-4 pr-4">
+                          <div className="w-14 h-9 rounded-lg bg-zinc-100 overflow-hidden relative border border-zinc-200/60">
+                            <img
+                              src={video.thumbnail}
+                              alt={video.title}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        </td>
+                        <td className="py-4 pr-4 text-xs font-bold text-zinc-900">{video.title}</td>
+                        <td className="py-4 pr-4 text-xs font-semibold text-zinc-500">{video.genre}</td>
+                        <td className="py-4 pr-4">{renderEncodingBadge(video.encodingStatus)}</td>
+                        <td className="py-4 pr-4 text-xs font-semibold text-zinc-600">
+                          {video.views.toLocaleString()}
+                        </td>
+                        <td className="py-4 pr-4 text-xs font-semibold text-zinc-600">
+                          {video.likes.toLocaleString()}
+                        </td>
+                        <td className="py-4 pr-4 text-xs font-semibold text-zinc-400">{video.createdAt}</td>
+                        <td className="py-4 pr-4">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                              video.status === "Published" || video.status === "PUBLISH"
+                                ? "bg-emerald-50 text-emerald-600"
+                                : video.status === "Draft" || video.status === "DRAFT"
+                                ? "bg-zinc-100 text-zinc-600"
+                                : "bg-amber-50 text-amber-600"
+                            }`}
+                          >
+                            {video.status}
+                          </span>
+                        </td>
+                        <td className="py-4 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={() => openPreview({
+                                id: video.id,
+                                title: video.title,
+                                genre: video.genre,
+                                duration: video.duration,
+                                thumbnail: video.thumbnail,
+                                trailer: video.trailer,
+                                hlsUrl: video.hlsUrl,
+                                views: video.views,
+                                likes: video.likes,
+                                encodingStatus: video.encodingStatus,
+                                status: video.status,
+                              })}
+                              className="p-1.5 text-zinc-400 hover:text-blue-500 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
+                              title="Preview Video"
+                            >
+                              <FiEye size={15} />
+                            </button>
+                            <button
+                              onClick={() => openEdit(video)}
+                              className="p-1.5 text-zinc-400 hover:text-[#c5a85a] rounded-lg hover:bg-[#fcfbf9] transition-colors cursor-pointer"
+                              title="Edit Video"
+                            >
+                              <FiEdit2 size={15} />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteVideo(video.id)}
+                              className="p-1.5 text-zinc-400 hover:text-red-500 rounded-lg hover:bg-zinc-100 transition-colors cursor-pointer"
+                              title="Delete Video"
+                            >
+                              <FiTrash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Controls */}
+              <div className="flex items-center justify-between pt-4 border-t border-zinc-100">
+                <span className="text-xs font-semibold text-zinc-500">
+                  Page <span className="font-bold text-zinc-800">{currentPage}</span> of{" "}
+                  <span className="font-bold text-zinc-800">{totalPages}</span> ({totalCount} total videos)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    disabled={currentPage <= 1}
+                    onClick={() => loadManageVideos(currentPage - 1)}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-all"
+                  >
+                    <FiChevronLeft size={14} />
+                    <span>Previous</span>
+                  </button>
+                  <button
+                    disabled={currentPage >= totalPages}
+                    onClick={() => loadManageVideos(currentPage + 1)}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-all"
+                  >
+                    <span>Next</span>
+                    <FiChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>
       )}
     </div>
+    {/* ── Edit Video Modal ──────────────────────────────────── */}
+      {editVideo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setEditVideo(null)}>
+          <div className="bg-white rounded-3xl shadow-2xl p-8 w-full max-w-lg mx-4 space-y-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-zinc-950">Edit Video</h2>
+              <button onClick={() => setEditVideo(null)} className="text-zinc-400 hover:text-zinc-700 cursor-pointer"><FiX size={20} /></button>
+            </div>
+
+            <div className="flex gap-3 items-start">
+              <div className="w-16 h-10 rounded-xl overflow-hidden border border-zinc-200 flex-shrink-0">
+                <img src={editVideo.thumbnail} alt={editVideo.title} className="w-full h-full object-cover" />
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <p className="text-xs font-bold text-zinc-800">{editVideo.title}</p>
+                <p className="text-[10px] font-semibold text-zinc-400">{editVideo.createdAt}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-bold text-zinc-400">Title</label>
+                <input
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full bg-zinc-100 rounded-2xl py-2 px-4 text-sm font-semibold text-zinc-800 focus:outline-none focus:ring-2 focus:ring-[#e0b343]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-zinc-400">Genre</label>
+                  <input
+                    value={editGenre}
+                    onChange={(e) => setEditGenre(e.target.value)}
+                    className="w-full bg-zinc-100 rounded-2xl py-2 px-4 text-sm font-semibold text-zinc-800 focus:outline-none focus:ring-2 focus:ring-[#e0b343]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-zinc-400">Duration</label>
+                  <input
+                    value={editDuration}
+                    onChange={(e) => setEditDuration(e.target.value)}
+                    className="w-full bg-zinc-100 rounded-2xl py-2 px-4 text-sm font-semibold text-zinc-800 focus:outline-none focus:ring-2 focus:ring-[#e0b343]"
+                    placeholder="e.g. 1:45:00"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-zinc-400">Status</label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="w-full bg-zinc-100 rounded-2xl py-2 px-4 text-sm font-semibold text-zinc-700 focus:outline-none focus:ring-2 focus:ring-[#e0b343]"
+                  >
+                    <option value="PUBLISH">Published</option>
+                    <option value="DRAFT">Draft</option>
+                    <option value="REVIEW">Review</option>
+                    <option value="ARCHIVED">Archived</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-zinc-400">Visibility</label>
+                  <select
+                    value={editVisibility}
+                    onChange={(e) => setEditVisibility(e.target.value)}
+                    className="w-full bg-zinc-100 rounded-2xl py-2 px-4 text-sm font-semibold text-zinc-700 focus:outline-none focus:ring-2 focus:ring-[#e0b343]"
+                  >
+                    <option value="PREMIUM">Premium</option>
+                    <option value="FREE">Free</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                onClick={() => setEditVideo(null)}
+                className="flex-1 py-2.5 rounded-xl border border-zinc-200 text-xs font-bold text-zinc-600 hover:bg-zinc-50 transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveEdit}
+                disabled={editSaving}
+                className="flex-1 py-2.5 rounded-xl bg-[#e0b343] hover:bg-[#c5a85a] text-zinc-950 text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {editSaving ? <LuLoader size={14} className="animate-spin" /> : null}
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Video Preview Modal — reusable component ──────────── */}
+      <VideoPreviewModal video={previewVideo} onClose={closePreview} />
+    </>
   );
 }
