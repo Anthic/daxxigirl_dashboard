@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { FiBell, FiUpload, FiMenu } from "react-icons/fi";
+import { getNotificationSummary } from "@/features/notifications/services/notificationService";
+import { FiBell, FiUpload } from "react-icons/fi";
 import { format } from "date-fns";
 import { useEffect, useState } from "react";
 
@@ -9,15 +10,20 @@ export default function Header() {
   const pathname = usePathname();
   const router = useRouter();
   const [currentDate, setCurrentDate] = useState("Saturday, July 4, 2026");
+  const [unreadCount, setUnreadCount] = useState<number>(0);
 
   useEffect(() => {
-    // Dynamic date output, formatted nicely like the screenshot
     try {
       setCurrentDate(format(new Date(), "EEEE, MMMM d, yyyy"));
     } catch (e) {
       // Fallback
     }
-  }, []);
+
+    // Fetch unread notifications count
+    getNotificationSummary()
+      .then((summary) => setUnreadCount(summary.unreadCount))
+      .catch(() => setUnreadCount(0));
+  }, [pathname]);
 
   // Map paths to titles
   const getPageTitle = () => {
@@ -63,21 +69,25 @@ export default function Header() {
       </div>
 
       {/* Right Controls */}
-      <div className="flex items-center gap-6">
-        {/* Notification Bell */}
+      <div className="flex items-center gap-4">
+        {/* Notification Bell with Dynamic Unread Indicator */}
         <button
           onClick={() => router.push("/notifications")}
-          className="relative text-zinc-400 hover:text-white p-2 rounded-lg hover:bg-zinc-900 transition-all duration-200"
+          className="relative text-zinc-400 hover:text-white p-2 rounded-lg hover:bg-zinc-900 transition-all duration-200 cursor-pointer"
+          title={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
         >
           <FiBell size={20} />
-          {/* Notification Dot */}
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#e0b343] rounded-full ring-2 ring-[#0c0c0e]" />
+          {unreadCount > 0 && (
+            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-[#e0b343] text-zinc-950 font-black text-[9px] rounded-full flex items-center justify-center ring-2 ring-[#0c0c0e]">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
         </button>
 
         {/* Upload Button */}
         <button
           onClick={() => router.push("/upload")}
-          className="flex items-center gap-2 bg-[#e0b343] hover:bg-[#c5a85a] text-zinc-950 font-bold px-5 py-2.5 rounded-lg text-sm transition-all duration-200 shadow-lg shadow-[rgba(197,168,90,0.15)]"
+          className="flex items-center gap-2 bg-[#e0b343] hover:bg-[#c5a85a] text-zinc-950 font-bold px-4 py-2 rounded-lg text-sm transition-all duration-200 shadow-lg shadow-[rgba(197,168,90,0.15)]"
         >
           <FiUpload size={16} strokeWidth={2.5} />
           <span>Upload</span>

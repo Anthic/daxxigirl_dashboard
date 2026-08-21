@@ -1,160 +1,131 @@
-import { apiClient, USE_REAL_API, simulateApiCall } from "@/services/apiClient";
+import { apiClient } from "@/services/apiClient";
 import { UsersListData, UserItem } from "../types";
 
-let mockUsers: UserItem[] = [
-  {
-    id: "usr-1",
-    name: "Alexandra Dubois",
-    email: "alex.dubois@email.com",
-    role: "User",
-    plan: "Premium",
-    status: "Active",
-    watchTime: "847h",
-    purchases: 12,
-    lastLogin: "2 hrs ago",
-    joinedAt: "2024-01-14",
-  },
-  {
-    id: "usr-2",
-    name: "Kenji Watanabe",
-    email: "k.watanabe@email.com",
-    role: "User",
-    plan: "Standard",
-    status: "Active",
-    watchTime: "412h",
-    purchases: 5,
-    lastLogin: "1 day ago",
-    joinedAt: "2024-03-22",
-  },
-  {
-    id: "usr-3",
-    name: "Marcus Osei",
-    email: "m.osei@email.com",
-    role: "User",
-    plan: "Enterprise",
-    status: "Active",
-    watchTime: "2,140h",
-    purchases: 48,
-    lastLogin: "Just now",
-    joinedAt: "2023-11-08",
-  },
-  {
-    id: "usr-4",
-    name: "Isabella Rossi",
-    email: "i.rossi@email.com",
-    role: "User",
-    plan: "Basic",
-    status: "Suspended",
-    watchTime: "89h",
-    purchases: 1,
-    lastLogin: "14 days ago",
-    joinedAt: "2024-06-30",
-  },
-  {
-    id: "usr-5",
-    name: "Chen Wei",
-    email: "chen.wei@email.com",
-    role: "User",
-    plan: "Premium",
-    status: "Active",
-    watchTime: "1,023h",
-    purchases: 19,
-    lastLogin: "3 hrs ago",
-    joinedAt: "2024-02-17",
-  },
-  {
-    id: "usr-6",
-    name: "Fatima Al-Hassan",
-    email: "f.alhassan@email.com",
-    role: "User",
-    plan: "Free",
-    status: "Active",
-    watchTime: "34h",
-    purchases: 0,
-    lastLogin: "5 days ago",
-    joinedAt: "2024-08-05",
-  },
-  {
-    id: "usr-7",
-    name: "Dmitri Volkov",
-    email: "d.volkov@email.com",
-    role: "User",
-    plan: "Standard",
-    status: "Suspended",
-    watchTime: "578h",
-    purchases: 7,
-    lastLogin: "21 days ago",
-    joinedAt: "2023-09-12",
-  },
-];
+export interface UserStatsData {
+  total: number;
+  active: number;
+  suspended: number;
+  premium: number;
+}
 
-export const getUsers = async (search?: string, status?: string, plan?: string): Promise<UsersListData> => {
-  if (USE_REAL_API) {
-    const response = await apiClient.get<UsersListData>("/users", {
-      params: { search, status, plan },
-    });
-    return response.data;
-  }
+export const getUserStats = async (): Promise<UserStatsData> => {
+  const response = await apiClient.get<{
+    statusCode: number;
+    success: boolean;
+    data: UserStatsData;
+  }>("/admin/users/stats");
+  return (
+    response.data?.data || { total: 0, active: 0, suspended: 0, premium: 0 }
+  );
+};
 
-  let filtered = [...mockUsers];
-  if (search) {
-    filtered = filtered.filter(
-      (u) =>
-        u.name.toLowerCase().includes(search.toLowerCase()) ||
-        u.email.toLowerCase().includes(search.toLowerCase())
-    );
-  }
-  if (status && status !== "All") {
-    filtered = filtered.filter((u) => u.status === status);
-  }
-  if (plan && plan !== "All") {
-    filtered = filtered.filter((u) => u.plan === plan);
-  }
-
-  return simulateApiCall({
-    users: filtered,
-    totalCount: filtered.length,
+export const getUsers = async (
+  search?: string,
+  status?: string,
+  plan?: string,
+): Promise<UsersListData> => {
+  const response = await apiClient.get<{
+    statusCode: number;
+    success: boolean;
+    data: {
+      users: Array<{
+        id: string;
+        firstName: string | null;
+        lastName: string | null;
+        email: string;
+        role: "USER" | "ADMIN";
+        status: "ACTIVE" | "INACTIVE";
+        profileImage: string | null;
+        subscriptionCategory: string;
+        activeSubscription: boolean;
+        createdAt: string;
+        watchTime: number;
+        totalPurchases: number;
+      }>;
+      meta: { total: number; page: number; limit: number; totalPages: number };
+    };
+  }>("/admin/users", {
+    params: {
+      search: search || undefined,
+      status: status && status !== "All" ? status : undefined,
+      plan: plan && plan !== "All" ? plan : undefined,
+    },
   });
+
+  const raw = response.data?.data;
+  if (raw && Array.isArray(raw.users)) {
+    const mappedUsers: UserItem[] = raw.users.map((u) => {
+      const fullName =
+        [u.firstName, u.lastName].filter(Boolean).join(" ") || "User";
+      const planName = u.activeSubscription
+        ? ((u.subscriptionCategory
+            ? u.subscriptionCategory.charAt(0).toUpperCase() +
+              u.subscriptionCategory.slice(1)
+            : "Premium") as UserItem["plan"])
+        : "Free";
+
+      return {
+        id: u.id,
+        name: fullName,
+        email: u.email,
+        role: u.role === "ADMIN" ? "Admin" : "User",
+        plan: planName as UserItem["plan"],
+        status: u.status === "ACTIVE" ? "Active" : "Suspended",
+        watchTime: `${u.watchTime ?? 0}h`,
+        purchases: u.totalPurchases ?? 0,
+        lastLogin: "Active",
+        joinedAt: u.createdAt
+          ? u.createdAt.split("T")[0]
+          : new Date().toISOString().split("T")[0],
+        avatar: u.profileImage || undefined,
+      };
+    });
+
+    return {
+      users: mappedUsers,
+      totalCount: raw.meta?.total ?? mappedUsers.length,
+    };
+  }
+
+  return { users: [], totalCount: 0 };
 };
 
 export const deleteUser = async (id: string): Promise<boolean> => {
-  if (USE_REAL_API) {
-    await apiClient.delete(`/users/${id}`);
-    return true;
-  }
-
-  mockUsers = mockUsers.filter((u) => u.id !== id);
-  return simulateApiCall(true);
+  await apiClient.delete(`/admin/users/${id}`);
+  return true;
 };
 
-export const updateUserStatus = async (id: string, status: UserItem["status"]): Promise<UserItem> => {
-  if (USE_REAL_API) {
-    const response = await apiClient.patch<UserItem>(`/users/${id}/status`, { status });
-    return response.data;
-  }
-
-  const userIndex = mockUsers.findIndex((u) => u.id === id);
-  if (userIndex > -1) {
-    mockUsers[userIndex].status = status;
-    return simulateApiCall(mockUsers[userIndex]);
-  }
-  throw new Error("User not found");
-};
-
-export const inviteUser = async (name: string, email: string, plan: UserItem["plan"]): Promise<UserItem> => {
-  const newUser: UserItem = {
-    id: `usr-${Date.now()}`,
-    name,
-    email,
+export const updateUserStatus = async (
+  id: string,
+  status: UserItem["status"],
+): Promise<UserItem> => {
+  const backendStatus = status === "Active" ? "ACTIVE" : "INACTIVE";
+  await apiClient.patch(`/auth/change-status/${id}`, { status: backendStatus });
+  return {
+    id,
+    name: "User",
+    email: "",
     role: "User",
-    plan,
-    status: "Active",
+    plan: "Free",
+    status,
     watchTime: "0h",
     purchases: 0,
-    lastLogin: "Never",
+    lastLogin: "Active",
     joinedAt: new Date().toISOString().split("T")[0],
   };
+};
 
-  mockUsers = [newUser, ...mockUsers];
-  return simulateApiCall(newUser);
+export const inviteUser = async (
+  name: string,
+  email: string,
+  plan: UserItem["plan"],
+  role: "User" | "Admin" = "User",
+): Promise<any> => {
+  const response = await apiClient.post("/admin/users/invite", {
+    name,
+    email,
+    plan,
+    role: role.toUpperCase(),
+  });
+  return response.data?.data;
 };

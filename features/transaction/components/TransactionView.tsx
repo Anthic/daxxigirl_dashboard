@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTransactions, Transaction } from "../services/transactionService";
+import { getTransactions, getTransactionStats, Transaction, TransactionStats } from "../services/transactionService";
 import { LuSearch } from "react-icons/lu";
 import { 
   FiEye, 
@@ -17,6 +17,12 @@ import {
 
 export default function TransactionView() {
   const [txns, setTxns] = useState<Transaction[]>([]);
+  const [stats, setStats] = useState<TransactionStats>({
+    totalCollected: 0,
+    failedCount: 0,
+    refundedAmount: 0,
+    pendingCount: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -24,8 +30,12 @@ export default function TransactionView() {
   const loadTransactions = async () => {
     setLoading(true);
     try {
-      const data = await getTransactions(search, statusFilter);
-      setTxns(data);
+      const [txnsData, statsData] = await Promise.all([
+        getTransactions(search, statusFilter),
+        getTransactionStats(),
+      ]);
+      setTxns(txnsData);
+      setStats(statsData);
     } catch (e) {
       console.error(e);
     } finally {
@@ -91,7 +101,7 @@ export default function TransactionView() {
             </div>
           </div>
           <div className="mt-3">
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">$2,015.99</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">${stats.totalCollected.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</h4>
             <div className="flex items-center justify-between mt-1">
               <p className="text-[10px] font-bold text-zinc-400">Total Collected</p>
               <p className="text-[10px] font-bold text-[#c5a85a]">This month</p>
@@ -107,11 +117,11 @@ export default function TransactionView() {
             </div>
             <div className="flex items-center gap-0.5 text-red-500 font-bold text-xs">
               <FiArrowDownRight size={14} />
-              <span>3 today</span>
+              <span>{stats.failedCount} today</span>
             </div>
           </div>
           <div className="mt-3">
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">1</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">{stats.failedCount}</h4>
             <div className="flex items-center justify-between mt-1">
               <p className="text-[10px] font-bold text-zinc-400">Failed Payments</p>
               <p className="text-[10px] font-bold text-[#c5a85a]">Needs attention</p>
@@ -127,10 +137,10 @@ export default function TransactionView() {
             </div>
           </div>
           <div className="mt-3">
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">$9.99</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">${stats.refundedAmount.toFixed(2)}</h4>
             <div className="flex items-center justify-between mt-1">
               <p className="text-[10px] font-bold text-zinc-400">Refunds Issued</p>
-              <p className="text-[10px] font-bold text-[#c5a85a]">2 processed</p>
+              <p className="text-[10px] font-bold text-[#c5a85a]">processed</p>
             </div>
           </div>
         </div>
@@ -143,7 +153,7 @@ export default function TransactionView() {
             </div>
           </div>
           <div className="mt-3">
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">1</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">{stats.pendingCount}</h4>
             <div className="flex items-center justify-between mt-1">
               <p className="text-[10px] font-bold text-zinc-400">Pending</p>
               <p className="text-[10px] font-bold text-[#c5a85a]">Awaiting confirmation</p>

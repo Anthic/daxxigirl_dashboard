@@ -79,10 +79,19 @@ const menuItems = [
 ];
 
 import { useAuth } from "@/components/providers/AuthProvider";
+import { getNotificationSummary } from "@/features/notifications/services/notificationService";
+import { useEffect, useState } from "react";
 
 export default function Sidebar() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  useEffect(() => {
+    getNotificationSummary()
+      .then((s) => setUnreadCount(s.unreadCount))
+      .catch(() => setUnreadCount(0));
+  }, [pathname]);
 
   const userInitials =
     user?.firstName || user?.lastName
@@ -118,6 +127,7 @@ export default function Sidebar() {
         {menuItems.map((item) => {
           const isActive = pathname === item.path || (item.path !== "/dashboard" && pathname.startsWith(item.path));
           const Icon = item.icon;
+          const badgeCount = item.path === "/notifications" && unreadCount > 0 ? unreadCount : undefined;
 
           return (
             <Link
@@ -136,9 +146,9 @@ export default function Sidebar() {
                 />
                 <span>{item.name}</span>
               </div>
-              {item.badge && (
-                <span className="bg-[#e0b343] text-zinc-950 font-bold text-[10px] w-5 h-5 rounded-full flex items-center justify-center">
-                  {item.badge}
+              {badgeCount !== undefined && (
+                <span className="bg-[#e0b343] text-zinc-950 font-bold text-[10px] min-w-[20px] h-5 px-1.5 rounded-full flex items-center justify-center">
+                  {badgeCount > 99 ? "99+" : badgeCount}
                 </span>
               )}
             </Link>

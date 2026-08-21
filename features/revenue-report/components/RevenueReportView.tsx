@@ -1,29 +1,53 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getRevenueReports, MonthlyRevenueReport } from "../services/revenueService";
+import { 
+  getRevenueReports, 
+  getRevenueKPIs, 
+  MonthlyRevenueReport, 
+  RevenueKPIs 
+} from "../services/revenueService";
 import { 
   FiFileText, 
   FiDownload, 
   FiArrowUpRight, 
   FiArrowDownRight 
 } from "react-icons/fi";
+import { toast } from "sonner";
 
 export default function RevenueReportView() {
   const [reports, setReports] = useState<MonthlyRevenueReport[]>([]);
+  const [kpis, setKpis] = useState<RevenueKPIs>({
+    mrr: "$0",
+    arr: "$0",
+    arpu: "$0.00",
+    churnRate: "0.0%",
+    newMrr: "$0",
+    paymentDistribution: [],
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function load() {
-      const data = await getRevenueReports();
-      setReports(data);
-      setLoading(false);
+      try {
+        const [reportsData, kpisData] = await Promise.all([
+          getRevenueReports(),
+          getRevenueKPIs(),
+        ]);
+        setReports(reportsData);
+        setKpis(kpisData);
+      } catch (err: any) {
+        console.error(err);
+        toast.error("Failed to load revenue data");
+      } finally {
+        setLoading(false);
+      }
     }
     load();
   }, []);
 
   const handleExport = (format: string) => {
-    alert(`Exporting financial analytics in ${format} format...`);
+    toast.info(`Exporting financial analytics in ${format} format...`);
   };
 
   // SVG Line Chart Constants (600x200 Coordinate Space)
@@ -35,21 +59,23 @@ export default function RevenueReportView() {
   const paddingBottom = 30;
 
   const getX = (index: number) => {
+    const total = reports.length > 1 ? reports.length - 1 : 1;
     const usableWidth = chartWidth - paddingLeft - paddingRight;
-    return paddingLeft + (index / 11) * usableWidth;
+    return paddingLeft + (index / total) * usableWidth;
   };
+
+  const maxRevenue = Math.max(...reports.map((r) => r.revenue), 10000);
+  const maxSubs = Math.max(...reports.map((r) => r.subscribers), 100);
 
   const getRevenueY = (value: number) => {
     const usableHeight = chartHeight - paddingTop - paddingBottom;
-    // Scale: $0k to $100k
-    const ratio = value / 100000;
+    const ratio = value / (maxRevenue || 1);
     return chartHeight - paddingBottom - ratio * usableHeight;
   };
 
   const getSubscribersY = (value: number) => {
     const usableHeight = chartHeight - paddingTop - paddingBottom;
-    // Scale: 0 to 3000
-    const ratio = value / 3000;
+    const ratio = value / (maxSubs || 1);
     return chartHeight - paddingBottom - ratio * usableHeight;
   };
 
@@ -73,21 +99,21 @@ export default function RevenueReportView() {
         <div className="flex items-center gap-3 self-start sm:self-auto">
           <button
             onClick={() => handleExport("PDF")}
-            className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
+            className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             <FiFileText size={14} />
             <span>PDF</span>
           </button>
           <button
             onClick={() => handleExport("Excel")}
-            className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
+            className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             <FiDownload size={14} />
             <span>Excel</span>
           </button>
           <button
             onClick={() => handleExport("CSV")}
-            className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all"
+            className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             <FiDownload size={14} />
             <span>CSV</span>
@@ -100,60 +126,62 @@ export default function RevenueReportView() {
         {/* Card 1: MRR */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
           <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">MRR</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">$94,600</h4>
+          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.mrr}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
-            <span>+18.3%</span>
+            <span>MRR Growth</span>
           </div>
         </div>
 
         {/* Card 2: ARR */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
           <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">ARR</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">$1.13M</h4>
+          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.arr}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
-            <span>+22.1%</span>
+            <span>Annual Run</span>
           </div>
         </div>
 
         {/* Card 3: ARPU */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
           <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">ARPU</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">$31.40</h4>
+          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.arpu}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
-            <span>+4.7%</span>
+            <span>Avg / User</span>
           </div>
         </div>
 
         {/* Card 4: Churn Rate */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
           <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Churn Rate</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">2.8%</h4>
+          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.churnRate}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowDownRight size={12} />
-            <span>-0.4%</span>
+            <span>Retention Rate</span>
           </div>
         </div>
 
-        {/* Card 5: Avg. LTV */}
-        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
-          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Avg. LTV</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">$847</h4>
-          <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
-            <FiArrowUpRight size={12} />
-            <span>+12.9%</span>
-          </div>
-        </div>
-
-        {/* Card 6: New MRR */}
+        {/* Card 5: New MRR */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
           <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">New MRR</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">$14,200</h4>
+          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.newMrr}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
-            <span>+9.2%</span>
+            <span>This Month</span>
+          </div>
+        </div>
+
+        {/* Card 6: Active Plans */}
+        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
+          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Tiers</span>
+          <h4 className="text-lg font-black text-zinc-950 mt-1">
+            {kpis.paymentDistribution.length > 0 ? `${kpis.paymentDistribution.length} Plans` : "Active"}
+          </h4>
+          <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
+            <FiArrowUpRight size={12} />
+            <span>Monetized</span>
           </div>
         </div>
       </div>

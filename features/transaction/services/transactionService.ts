@@ -1,4 +1,4 @@
-import { simulateApiCall } from "@/services/apiClient";
+import { apiClient } from "@/services/apiClient";
 
 export interface Transaction {
   id: string;
@@ -11,104 +11,77 @@ export interface Transaction {
   status: "Successful" | "Failed" | "Refunded" | "Pending";
 }
 
-const mockTransactions: Transaction[] = [
-  {
-    id: "TXN-84928",
-    user: "Alexandra Dubois",
-    plan: "Premium Annual",
-    method: "Visa •••• 4821",
-    amount: 399.0,
-    tax: 31.92,
-    date: "2024-12-18",
-    status: "Successful",
-  },
-  {
-    id: "TXN-84919",
-    user: "Kenji Watanabe",
-    plan: "Standard Monthly",
-    method: "PayPal",
-    amount: 19.99,
-    tax: 1.6,
-    date: "2024-12-18",
-    status: "Successful",
-  },
-  {
-    id: "TXN-84918",
-    user: "Sofia Herrera",
-    plan: "Premium Monthly",
-    method: "Mastercard •••• 7743",
-    amount: 39.99,
-    tax: 3.2,
-    date: "2024-12-17",
-    status: "Failed",
-  },
-  {
-    id: "TXN-84917",
-    user: "Marcus Osei",
-    plan: "Enterprise Annual",
-    method: "Bank Transfer",
-    amount: 999.0,
-    tax: 79.92,
-    date: "2024-12-17",
-    status: "Successful",
-  },
-  {
-    id: "TXN-84916",
-    user: "Lena Müller",
-    plan: "Basic Monthly",
-    method: "Apple Pay",
-    amount: 9.99,
-    tax: 0.8,
-    date: "2024-12-16",
-    status: "Refunded",
-  },
-  {
-    id: "TXN-84915",
-    user: "James Park",
-    plan: "Standard Annual",
-    method: "Visa •••• 2291",
-    amount: 199.0,
-    tax: 15.92,
-    date: "2024-12-16",
-    status: "Successful",
-  },
-  {
-    id: "TXN-84914",
-    user: "Amara Okonkwo",
-    plan: "Premium Monthly",
-    method: "Stripe",
-    amount: 39.99,
-    tax: 3.2,
-    date: "2024-12-15",
-    status: "Pending",
-  },
-  {
-    id: "TXN-84913",
-    user: "Hiroshi Tanaka",
-    plan: "Premium Annual",
-    method: "Visa •••• 9934",
-    amount: 399.0,
-    tax: 31.92,
-    date: "2024-12-15",
-    status: "Successful",
-  },
-];
+export interface TransactionStats {
+  totalCollected: number;
+  failedCount: number;
+  refundedAmount: number;
+  pendingCount: number;
+}
+
+export const getTransactionStats = async (): Promise<TransactionStats> => {
+  const res = await apiClient.get<{ statusCode: number; success: boolean; data: any[] }>("/subscriptions/purchases");
+  const purchases = res.data?.data || [];
+  
+  const totalCollected = purchases
+    .filter((p: any) => p.status === "ACTIVE" || p.isActive)
+    .reduce((sum: number, p: any) => sum + (p.price || 0), 0);
+
+  const failedCount = purchases.filter((p: any) => p.status === "INCOMPLETE" || p.status === "FAILED").length;
+  const pendingCount = purchases.filter((p: any) => p.status === "PROCESSING" || p.status === "PENDING").length;
+
+  return {
+    totalCollected,
+    failedCount,
+    refundedAmount: 0,
+    pendingCount,
+  };
+};
 
 export const getTransactions = async (search?: string, status?: string): Promise<Transaction[]> => {
-  let filtered = [...mockTransactions];
+  const res = await apiClient.get<{ statusCode: number; success: boolean; data: any[] }>("/subscriptions/purchases");
+  const purchases = res.data?.data;
   
-  if (search) {
-    filtered = filtered.filter(
-      (t) =>
-        t.id.toLowerCase().includes(search.toLowerCase()) ||
-        t.user.toLowerCase().includes(search.toLowerCase()) ||
-        t.plan.toLowerCase().includes(search.toLowerCase())
-    );
+  if (Array.isArray(purchases)) {
+    let mapped: Transaction[] = purchases.map((p: any) => {
+      const userName = [p.user?.firstName, p.user?.lastName].filter(Boolean).join(" ") || "Subscriber";
+      const planName = `${p.subscription?.planName || "Plan"} ${p.subscription?.subscriptionType || ""}`.trim();
+      const amount = p.price || 0;
+      const statusStr: Transaction["status"] =
+        p.status === "ACTIVE" || p.isActive
+          ? "Successful"
+          : p.status === "CANCELLED"
+          ? "Refunded"
+          : p.status === "PROCESSING" || p.status === "PENDING"
+          ? "Pending"
+          : "Failed";
+
+      return {
+        id: `TXN-${p.id.slice(-5).toUpperCase()}`,
+        user: userName,
+        plan: planName,
+        method: "Card / Online",
+        amount,
+        tax: parseFloat((amount * 0.08).toFixed(2)),
+        date: p.createdAt ? p.createdAt.split("T")[0] : new Date().toISOString().split("T")[0],
+        status: statusStr,
+      };
+    });
+
+    if (search) {
+      mapped = mapped.filter(
+        (t) =>
+          t.id.toLowerCase().includes(search.toLowerCase()) ||
+          t.user.toLowerCase().includes(search.toLowerCase()) ||
+          t.plan.toLowerCase().includes(search.toLowerCase())
+      );
+    }
+
+    if (status && status !== "All") {
+      mapped = mapped.filter((t) => t.status === status);
+    }
+
+    return mapped;
   }
 
-  if (status && status !== "All") {
-    filtered = filtered.filter((t) => t.status === status);
-  }
-
-  return simulateApiCall(filtered, 200);
+  return [];
 };

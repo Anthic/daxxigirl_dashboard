@@ -1,4 +1,4 @@
-import { simulateApiCall } from "@/services/apiClient";
+import { apiClient } from "@/services/apiClient";
 
 export interface MonthlyRevenueReport {
   month: string;
@@ -6,21 +6,47 @@ export interface MonthlyRevenueReport {
   subscribers: number; // active counts
 }
 
-const mockReports: MonthlyRevenueReport[] = [
-  { month: "Jan", revenue: 40000, subscribers: 1300 },
-  { month: "Feb", revenue: 45000, subscribers: 1450 },
-  { month: "Mar", revenue: 48000, subscribers: 1500 },
-  { month: "Apr", revenue: 45000, subscribers: 1400 },
-  { month: "May", revenue: 52000, subscribers: 1650 },
-  { month: "Jun", revenue: 55000, subscribers: 1800 },
-  { month: "Jul", revenue: 58000, subscribers: 1900 },
-  { month: "Aug", revenue: 55000, subscribers: 1850 },
-  { month: "Sep", revenue: 62000, subscribers: 2100 },
-  { month: "Oct", revenue: 65000, subscribers: 2250 },
-  { month: "Nov", revenue: 72000, subscribers: 2400 },
-  { month: "Dec", revenue: 85000, subscribers: 2800 },
-];
+export interface RevenueKPIs {
+  mrr: string;
+  arr: string;
+  arpu: string;
+  churnRate: string;
+  newMrr: string;
+  paymentDistribution: { plan: string; percentage: number }[];
+}
 
 export const getRevenueReports = async (): Promise<MonthlyRevenueReport[]> => {
-  return simulateApiCall(mockReports, 200);
+  try {
+    const res = await apiClient.get<{ statusCode: number; success: boolean; data: MonthlyRevenueReport[] }>(
+      "/dashboard/revenue-trend"
+    );
+    if (res.data?.data && Array.isArray(res.data.data)) {
+      return res.data.data;
+    }
+  } catch (err) {
+    console.error("Failed to fetch revenue trend:", err);
+  }
+  return [];
+};
+
+export const getRevenueKPIs = async (): Promise<RevenueKPIs> => {
+  try {
+    const res = await apiClient.get<{ statusCode: number; success: boolean; data: RevenueKPIs }>(
+      "/subscriptions/revenue-reports"
+    );
+    if (res.data?.data) {
+      return res.data.data;
+    }
+  } catch (err) {
+    console.error("Failed to fetch revenue reports:", err);
+  }
+
+  return {
+    mrr: "$0",
+    arr: "$0",
+    arpu: "$0.00",
+    churnRate: "0.0%",
+    newMrr: "$0",
+    paymentDistribution: [],
+  };
 };

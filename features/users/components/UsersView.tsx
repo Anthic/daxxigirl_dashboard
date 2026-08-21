@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getUsers, updateUserStatus, inviteUser, deleteUser } from "../services/userService";
+import { getUsers, updateUserStatus, inviteUser, deleteUser, getUserStats, UserStatsData } from "../services/userService";
 import { UserItem } from "../types";
+import { toast } from "sonner";
 import { LuPlus, LuSearch, LuLoader } from "react-icons/lu";
 import { 
   FiX, 
@@ -20,10 +21,14 @@ import {
 
 export default function UsersView() {
   const [users, setUsers] = useState<UserItem[]>([]);
+  const [stats, setStats] = useState<UserStatsData>({ total: 0, active: 0, suspended: 0, premium: 0 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [planFilter, setPlanFilter] = useState("All");
+
+  // User Preview Modal state
+  const [previewUser, setPreviewUser] = useState<UserItem | null>(null);
 
   // Invitation Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -36,10 +41,15 @@ export default function UsersView() {
   const loadUsers = async () => {
     setLoading(true);
     try {
-      const data = await getUsers(search, statusFilter, planFilter);
-      setUsers(data.users);
-    } catch (e) {
+      const [usersData, statsData] = await Promise.all([
+        getUsers(search, statusFilter, planFilter),
+        getUserStats(),
+      ]);
+      setUsers(usersData.users);
+      setStats(statsData);
+    } catch (e: any) {
       console.error(e);
+      toast.error(e?.message || "Failed to load users");
     } finally {
       setLoading(false);
     }
@@ -54,24 +64,30 @@ export default function UsersView() {
 
   const toggleStatus = async (user: UserItem) => {
     const nextStatus = user.status === "Active" ? "Suspended" : "Active";
-    if (confirm(`Are you sure you want to change the status of ${user.name} to ${nextStatus}?`)) {
-      try {
-        await updateUserStatus(user.id, nextStatus);
-        loadUsers();
-      } catch (e) {
-        console.error(e);
+    try {
+      await updateUserStatus(user.id, nextStatus);
+      toast.success(`${user.name}'s status changed to ${nextStatus}`);
+      if (previewUser && previewUser.id === user.id) {
+        setPreviewUser({ ...previewUser, status: nextStatus });
       }
+      loadUsers();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e?.message || "Failed to update user status");
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this user?")) {
-      try {
-        await deleteUser(id);
-        loadUsers();
-      } catch (e) {
-        console.error(e);
+  const handleDelete = async (id: string, name: string) => {
+    try {
+      await deleteUser(id);
+      toast.success(`User "${name}" deleted successfully`);
+      if (previewUser && previewUser.id === id) {
+        setPreviewUser(null);
       }
+      loadUsers();
+    } catch (e: any) {
+      console.error(e);
+      toast.error(e?.message || "Failed to delete user");
     }
   };
 
@@ -81,13 +97,15 @@ export default function UsersView() {
 
     setSendingInvite(true);
     try {
-      await inviteUser(inviteName, inviteEmail, invitePlan);
+      await inviteUser(inviteName, inviteEmail, invitePlan, inviteRole);
+      toast.success(`Invitation sent to ${inviteEmail}`);
       setInviteName("");
       setInviteEmail("");
       setIsModalOpen(false);
       loadUsers();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      toast.error(err?.message || "Failed to send invitation");
     } finally {
       setSendingInvite(false);
     }
@@ -112,46 +130,42 @@ export default function UsersView() {
 
       {/* Metric Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {/* Card 1: Total Users */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm flex items-center gap-4 hover:shadow-md transition-shadow duration-300">
           <div className="p-3.5 rounded-xl bg-purple-50 text-purple-600 shrink-0">
             <FiUsers size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">31,360</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">{stats.total.toLocaleString()}</h4>
             <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Total Users</p>
           </div>
         </div>
 
-        {/* Card 2: Active */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm flex items-center gap-4 hover:shadow-md transition-shadow duration-300">
           <div className="p-3.5 rounded-xl bg-[#edfbf4] text-[#38c186] shrink-0">
             <FiUserCheck size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">28,940</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">{stats.active.toLocaleString()}</h4>
             <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Active</p>
           </div>
         </div>
 
-        {/* Card 3: Suspended */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm flex items-center gap-4 hover:shadow-md transition-shadow duration-300">
           <div className="p-3.5 rounded-xl bg-red-50 text-red-500 shrink-0">
             <FiUserX size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">420</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">{stats.suspended.toLocaleString()}</h4>
             <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Suspended</p>
           </div>
         </div>
 
-        {/* Card 4: Premium */}
         <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm flex items-center gap-4 hover:shadow-md transition-shadow duration-300">
           <div className="p-3.5 rounded-xl bg-[#fcf8ed] text-[#c5a85a] shrink-0">
             <FiAward size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-zinc-950 tracking-tight">12,620</h4>
+            <h4 className="text-lg font-black text-zinc-950 tracking-tight">{stats.premium.toLocaleString()}</h4>
             <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Premium</p>
           </div>
         </div>
@@ -159,7 +173,6 @@ export default function UsersView() {
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col xl:flex-row items-center justify-between gap-4 bg-white p-4 rounded-3xl border border-zinc-200/50 shadow-sm">
-        {/* Search */}
         <div className="relative w-full xl:w-80">
           <LuSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" size={18} />
           <input
@@ -171,9 +184,7 @@ export default function UsersView() {
           />
         </div>
 
-        {/* Filter Pill Segments */}
         <div className="flex flex-wrap items-center gap-4 w-full xl:w-auto xl:justify-end">
-          {/* Status Filter */}
           <div className="flex items-center bg-zinc-50 border border-zinc-100 rounded-xl p-1 shrink-0">
             {["All", "Active", "Suspended"].map((item) => (
               <button
@@ -190,7 +201,6 @@ export default function UsersView() {
             ))}
           </div>
 
-          {/* Plan Filter */}
           <div className="flex items-center bg-zinc-50 border border-zinc-100 rounded-xl p-1 shrink-0">
             {["All", "Premium", "Standard", "Basic", "Free"].map((item) => (
               <button
@@ -236,7 +246,6 @@ export default function UsersView() {
               <tbody className="divide-y divide-zinc-150/40">
                 {users.map((user) => (
                   <tr key={user.id} className="hover:bg-zinc-50/20 transition-colors group">
-                    {/* User Profile */}
                     <td className="px-6 py-3.5 whitespace-nowrap">
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-full bg-[#b89535] text-zinc-950 flex items-center justify-center font-black text-xs shrink-0 font-sans shadow-inner select-none">
@@ -246,50 +255,34 @@ export default function UsersView() {
                       </div>
                     </td>
 
-                    {/* Email */}
                     <td className="px-6 py-3.5 whitespace-nowrap text-xs font-semibold text-zinc-400">
                       {user.email}
                     </td>
 
-                    {/* Joined */}
                     <td className="px-6 py-3.5 whitespace-nowrap text-xs font-semibold text-zinc-400">
                       {user.joinedAt}
                     </td>
 
-                    {/* Plan Badge */}
                     <td className="px-6 py-3.5 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${
-                          user.plan === "Premium" || user.plan === "Enterprise"
-                            ? "bg-[#fcf8ed] text-[#c5a85a] border-[#c5a85a]/20"
-                            : user.plan === "Standard"
-                              ? "bg-amber-50/50 text-[#c5a85a] border-[#c5a85a]/20"
-                              : user.plan === "Basic"
-                                ? "bg-zinc-100 text-zinc-500 border-zinc-200/50"
-                                : "bg-zinc-50 text-zinc-400 border-zinc-100"
-                        }`}
-                      >
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#fcf8ed] text-[#c5a85a] border border-[#faecd0]">
                         {user.plan}
                       </span>
                     </td>
 
-                    {/* Watch Time */}
-                    <td className="px-6 py-3.5 whitespace-nowrap text-sm font-bold text-[#c5a85a]">
+                    <td className="px-6 py-3.5 whitespace-nowrap text-xs font-bold text-zinc-700">
                       {user.watchTime}
                     </td>
 
-                    {/* Purchases */}
-                    <td className="px-6 py-3.5 whitespace-nowrap text-sm font-bold text-zinc-800">
+                    <td className="px-6 py-3.5 whitespace-nowrap text-xs font-bold text-zinc-700">
                       {user.purchases}
                     </td>
 
-                    {/* Status Badge */}
                     <td className="px-6 py-3.5 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
                           user.status === "Active"
-                            ? "bg-[#edfbf4] text-[#38c186]"
-                            : "bg-red-50 text-red-500 border border-red-100/50"
+                            ? "bg-[#edfbf4] text-[#38c186] border-[#d1f5e4]"
+                            : "bg-red-50 text-red-500 border-red-100"
                         }`}
                       >
                         <span
@@ -297,22 +290,20 @@ export default function UsersView() {
                             user.status === "Active" ? "bg-[#38c186]" : "bg-red-500"
                           }`}
                         />
-                        <span>{user.status}</span>
+                        {user.status}
                       </span>
                     </td>
 
-                    {/* Last Login */}
                     <td className="px-6 py-3.5 whitespace-nowrap text-xs font-semibold text-zinc-400">
                       {user.lastLogin}
                     </td>
 
-                    {/* Actions */}
                     <td className="px-6 py-3.5 whitespace-nowrap text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button
-                          onClick={() => alert(`Viewing details for ${user.name}...`)}
+                          onClick={() => setPreviewUser(user)}
                           className="p-1.5 text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 rounded-lg transition-all"
-                          title="Preview"
+                          title="Preview User Details"
                         >
                           <FiEye size={15} />
                         </button>
@@ -334,15 +325,7 @@ export default function UsersView() {
                         </button>
 
                         <button
-                          onClick={() => alert(`Resetting credentials for ${user.name}...`)}
-                          className="p-1.5 text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 rounded-lg transition-all"
-                          title="Credentials"
-                        >
-                          <FiKey size={15} />
-                        </button>
-
-                        <button
-                          onClick={() => handleDelete(user.id)}
+                          onClick={() => handleDelete(user.id, user.name)}
                           className="p-1.5 text-zinc-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
                           title="Delete User"
                         >
@@ -358,11 +341,90 @@ export default function UsersView() {
         </div>
       )}
 
-      {/* Dark Theme Modal Overlay */}
+      {/* User Details Preview Modal */}
+      {previewUser && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl relative text-left text-white">
+            <button
+              onClick={() => setPreviewUser(null)}
+              className="absolute top-6 right-6 text-zinc-500 hover:text-white transition-colors"
+            >
+              <FiX size={18} />
+            </button>
+
+            <div className="flex items-center gap-4 pb-5 border-b border-zinc-800">
+              <div className="w-14 h-14 rounded-2xl bg-[#e0b343] text-zinc-950 font-black text-lg flex items-center justify-center shrink-0 shadow-md">
+                {previewUser.name.split(" ").map((n) => n[0]).join("").toUpperCase()}
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-white">{previewUser.name}</h3>
+                <p className="text-xs text-zinc-400">{previewUser.email}</p>
+                <div className="flex items-center gap-2 mt-1.5">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-zinc-800 text-zinc-300">
+                    Role: {previewUser.role}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                      previewUser.status === "Active"
+                        ? "bg-[#183726] text-[#38c186]"
+                        : "bg-[#381c1c] text-red-400"
+                    }`}
+                  >
+                    {previewUser.status}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 py-5 border-b border-zinc-800">
+              <div className="bg-zinc-900/60 p-3.5 rounded-2xl border border-zinc-800/80">
+                <p className="text-[10px] font-bold text-zinc-500 uppercase">Subscription Plan</p>
+                <p className="text-sm font-bold text-[#e0b343] mt-1">{previewUser.plan}</p>
+              </div>
+
+              <div className="bg-zinc-900/60 p-3.5 rounded-2xl border border-zinc-800/80">
+                <p className="text-[10px] font-bold text-zinc-500 uppercase">Total Watch Time</p>
+                <p className="text-sm font-bold text-white mt-1">{previewUser.watchTime}</p>
+              </div>
+
+              <div className="bg-zinc-900/60 p-3.5 rounded-2xl border border-zinc-800/80">
+                <p className="text-[10px] font-bold text-zinc-500 uppercase">Total Purchases</p>
+                <p className="text-sm font-bold text-white mt-1">{previewUser.purchases} plans</p>
+              </div>
+
+              <div className="bg-zinc-900/60 p-3.5 rounded-2xl border border-zinc-800/80">
+                <p className="text-[10px] font-bold text-zinc-500 uppercase">Joined Date</p>
+                <p className="text-sm font-bold text-white mt-1">{previewUser.joinedAt}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-5 gap-3">
+              <button
+                onClick={() => toggleStatus(previewUser)}
+                className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                  previewUser.status === "Active"
+                    ? "bg-red-500/10 text-red-400 hover:bg-red-500/20 border border-red-500/20"
+                    : "bg-green-500/10 text-green-400 hover:bg-green-500/20 border border-green-500/20"
+                }`}
+              >
+                {previewUser.status === "Active" ? "Suspend User" : "Activate User"}
+              </button>
+
+              <button
+                onClick={() => handleDelete(previewUser.id, previewUser.name)}
+                className="py-2.5 px-4 rounded-xl text-xs font-bold text-zinc-400 hover:text-red-400 hover:bg-zinc-900 border border-zinc-800 transition-all"
+              >
+                Delete User
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Invite User Dark Theme Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-zinc-950 border border-zinc-800 rounded-3xl p-6 w-full max-w-sm shadow-2xl relative text-left">
-            {/* Close Button */}
             <button
               onClick={() => setIsModalOpen(false)}
               className="absolute top-6 right-6 text-zinc-500 hover:text-white transition-colors"

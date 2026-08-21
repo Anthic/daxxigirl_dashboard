@@ -3,11 +3,14 @@
 import { useEffect, useState } from "react";
 import { 
   getNotifications, 
+  getNotificationSummary,
   markAsRead, 
   markAllNotificationsRead, 
   deleteNotification, 
-  NotificationItem 
+  NotificationItem,
+  NotificationSummary
 } from "../services/notificationService";
+import { toast } from "sonner";
 import { 
   FiCheck, 
   FiUpload, 
@@ -21,16 +24,28 @@ import {
 
 export default function NotificationsView() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [summary, setSummary] = useState<NotificationSummary>({
+    unreadCount: 0,
+    pendingReview: 0,
+    failedPayments: 0,
+    expiringSoon: 0,
+    storageAlert: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState("All");
 
   const loadNotifications = async () => {
     setLoading(true);
     try {
-      const data = await getNotifications(activeFilter);
+      const [data, summaryData] = await Promise.all([
+        getNotifications(activeFilter),
+        getNotificationSummary(),
+      ]);
       setNotifications(data);
-    } catch (e) {
+      setSummary(summaryData);
+    } catch (e: any) {
       console.error(e);
+      toast.error(e?.message || "Failed to load notifications");
     } finally {
       setLoading(false);
     }
@@ -41,19 +56,34 @@ export default function NotificationsView() {
   }, [activeFilter]);
 
   const handleMarkAsRead = async (id: string) => {
-    await markAsRead(id);
-    loadNotifications();
+    try {
+      await markAsRead(id);
+      toast.success("Notification marked as read");
+      loadNotifications();
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to mark as read");
+    }
   };
 
   const handleMarkAllRead = async () => {
-    await markAllNotificationsRead();
-    loadNotifications();
+    try {
+      await markAllNotificationsRead();
+      toast.success("All notifications marked as read");
+      loadNotifications();
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to mark all as read");
+    }
   };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    await deleteNotification(id);
-    loadNotifications();
+    try {
+      await deleteNotification(id);
+      toast.success("Notification deleted");
+      loadNotifications();
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to delete notification");
+    }
   };
 
   // Get matching icon per type
@@ -96,9 +126,6 @@ export default function NotificationsView() {
     }
   };
 
-  // Calculate unread counts
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
-
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -106,12 +133,12 @@ export default function NotificationsView() {
         <div>
           <h2 className="text-xl font-bold text-zinc-950">Notifications</h2>
           <p className="text-xs font-semibold text-zinc-400 mt-1">
-            {unreadCount} unread notifications
+            {summary.unreadCount} unread notifications
           </p>
         </div>
         <button
           onClick={handleMarkAllRead}
-          className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all self-start sm:self-auto"
+          className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all self-start sm:self-auto cursor-pointer"
         >
           <FiCheck size={14} className="text-[#38c186]" />
           <span>Mark All Read</span>
@@ -126,7 +153,7 @@ export default function NotificationsView() {
             <FiUpload size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-amber-500">1</h4>
+            <h4 className="text-lg font-black text-amber-500">{summary.pendingReview}</h4>
             <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Pending Review</p>
           </div>
         </div>
@@ -137,7 +164,7 @@ export default function NotificationsView() {
             <FiDollarSign size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-red-500">1</h4>
+            <h4 className="text-lg font-black text-red-500">{summary.failedPayments}</h4>
             <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Failed Payments</p>
           </div>
         </div>
@@ -148,7 +175,7 @@ export default function NotificationsView() {
             <FiCreditCard size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-orange-500">47</h4>
+            <h4 className="text-lg font-black text-orange-500">{summary.expiringSoon}</h4>
             <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Expiring Soon</p>
           </div>
         </div>
@@ -159,7 +186,7 @@ export default function NotificationsView() {
             <FiDatabase size={20} />
           </div>
           <div>
-            <h4 className="text-lg font-black text-indigo-600">1</h4>
+            <h4 className="text-lg font-black text-indigo-600">{summary.storageAlert}</h4>
             <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Storage Alert</p>
           </div>
         </div>

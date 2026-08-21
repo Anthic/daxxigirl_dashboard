@@ -28,15 +28,31 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// Response interceptor to handle errors cleanly
+// Response interceptor to handle errors cleanly and handle token expiration
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    const status = error.response?.status;
     const message =
       error.response?.data?.message ||
       error.response?.data?.error?.message ||
       error.message ||
       "An unexpected error occurred.";
+
+    const isAuthError =
+      status === 401 ||
+      (status === 403 && (message.toLowerCase().includes("unauthorized") || message.toLowerCase().includes("token"))) ||
+      message.toLowerCase().includes("jwt expired") ||
+      message.toLowerCase().includes("jwt malformed") ||
+      message.toLowerCase().includes("invalid token");
+
+    if (typeof window !== "undefined" && isAuthError) {
+      localStorage.removeItem("auth_token");
+      if (!window.location.pathname.includes("/login")) {
+        window.location.href = "/login";
+      }
+    }
+
     return Promise.reject(new Error(message));
   }
 );
