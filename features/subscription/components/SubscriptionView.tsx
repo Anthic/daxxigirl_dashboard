@@ -100,15 +100,15 @@ export default function SubscriptionView() {
 
       {/* Subscription Cards Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 animate-pulse">
-          {[...Array(4)].map((_, i) => (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-pulse">
+          {[...Array(3)].map((_, i) => (
             <div key={i} className="bg-white rounded-3xl border border-zinc-200/50 h-[420px]" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {plans.map((plan) => {
-            const isPremium = plan.name.toLowerCase() === "premium";
+            const isPremium = plan.name.toLowerCase().includes("premium") || plan.name.toLowerCase().includes("vip");
             return (
               <div
                 key={plan.id}
@@ -220,60 +220,41 @@ export default function SubscriptionView() {
             {/* Grid background lines */}
             <div className="absolute inset-0 flex flex-col justify-between text-[10px] font-bold text-zinc-400/80 pointer-events-none pb-8 pl-10 pr-2">
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>12000</span>
+                <span>$1,000+</span>
               </div>
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>9000</span>
+                <span>$500</span>
               </div>
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>6000</span>
+                <span>$250</span>
               </div>
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>3000</span>
+                <span>$100</span>
               </div>
               <div className="flex justify-between">
-                <span>0</span>
+                <span>$0</span>
               </div>
             </div>
 
             {/* Chart Columns Container */}
             <div className="absolute bottom-8 left-14 right-2 top-0 flex justify-around items-end">
-              {/* Basic Plan Column */}
-              <div className="flex flex-col items-center group relative w-20">
-                {/* Tooltip */}
-                <div className="absolute -top-12 bg-zinc-950 text-white text-[10px] font-bold py-1 px-2.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-md z-10 whitespace-nowrap">
-                  Members: 8,420 <br /> Revenue: $84K
-                </div>
-                <div className="w-16 bg-[#b89535] rounded-t-lg transition-all duration-500 hover:brightness-110" style={{ height: `${(8420 / 12000) * 190}px` }} />
-                <span className="text-[11px] font-bold text-zinc-400 mt-2">Basic</span>
-              </div>
-
-              {/* Standard Plan Column */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="absolute -top-12 bg-zinc-950 text-white text-[10px] font-bold py-1 px-2.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-md z-10 whitespace-nowrap">
-                  Members: 10,820 <br /> Revenue: $216K
-                </div>
-                <div className="w-16 bg-[#b89535] rounded-t-lg transition-all duration-500 hover:brightness-110" style={{ height: `${(10820 / 12000) * 190}px` }} />
-                <span className="text-[11px] font-bold text-zinc-400 mt-2">Standard</span>
-              </div>
-
-              {/* Premium Plan Column */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="absolute -top-12 bg-zinc-950 text-white text-[10px] font-bold py-1 px-2.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-md z-10 whitespace-nowrap">
-                  Members: 8,640 <br /> Revenue: $345K
-                </div>
-                <div className="w-16 bg-[#b89535] rounded-t-lg transition-all duration-500 hover:brightness-110" style={{ height: `${(8640 / 12000) * 190}px` }} />
-                <span className="text-[11px] font-bold text-zinc-400 mt-2">Premium</span>
-              </div>
-
-              {/* Enterprise Plan Column */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="absolute -top-12 bg-zinc-950 text-white text-[10px] font-bold py-1 px-2.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-md z-10 whitespace-nowrap">
-                  Members: 3,480 <br /> Revenue: $348K
-                </div>
-                <div className="w-16 bg-[#b89535] rounded-t-lg transition-all duration-500 hover:brightness-110" style={{ height: `${(3480 / 12000) * 190}px` }} />
-                <span className="text-[11px] font-bold text-zinc-400 mt-2">Enterprise</span>
-              </div>
+              {plans.map((p) => {
+                const heightVal = Math.max(35, Math.min(190, (p.monthlyPrice / 100) * 190));
+                return (
+                  <div key={p.id} className="flex flex-col items-center group relative w-24">
+                    <div className="absolute -top-12 bg-zinc-950 text-white text-[10px] font-bold py-1 px-2.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-md z-10 whitespace-nowrap">
+                      Price: ${p.monthlyPrice}/mo <br /> Yearly: ${p.yearlyPrice}/yr
+                    </div>
+                    <div
+                      className="w-16 bg-[#b89535] rounded-t-lg transition-all duration-500 hover:brightness-110"
+                      style={{ height: `${heightVal}px` }}
+                    />
+                    <span className="text-[11px] font-bold text-zinc-400 mt-2 truncate max-w-[90px]">
+                      {p.name}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
