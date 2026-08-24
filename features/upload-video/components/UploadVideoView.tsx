@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   createVideo,
+  createSeries,
   deleteVideo,
   getAdminQuickStats,
   getCategories,
@@ -102,6 +103,46 @@ export default function UploadVideoView() {
 
   // Video preview modal — reusable hook
   const { previewVideo, openPreview, closePreview } = useVideoPreview();
+
+  // Series Modal state
+  const [isSeriesModalOpen, setIsSeriesModalOpen] = useState(false);
+  const [seriesTitle, setSeriesTitle] = useState("");
+  const [seriesDescription, setSeriesDescription] = useState("");
+  const [seriesThumbnail, setSeriesThumbnail] = useState("");
+  const [seriesBanner, setSeriesBanner] = useState("");
+  const [seriesCategoryId, setSeriesCategoryId] = useState("");
+  const [seriesSubmitting, setSeriesSubmitting] = useState(false);
+
+  const handleCreateSeriesSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!seriesTitle.trim()) return;
+
+    setSeriesSubmitting(true);
+    try {
+      const created = await createSeries({
+        title: seriesTitle,
+        description: seriesDescription || `${seriesTitle} series description`,
+        thumbnail: seriesThumbnail || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=400",
+        bannerUrl: seriesBanner || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800",
+        categoryId: seriesCategoryId || categoryId || (categories[0]?.id ?? ""),
+      });
+      if (created) {
+        setSeriesList((prev) => [created, ...prev]);
+        setSelectedSeriesId(created.id);
+        toast.success(`Series "${created.title}" created successfully!`);
+        setIsSeriesModalOpen(false);
+        setSeriesTitle("");
+        setSeriesDescription("");
+        setSeriesThumbnail("");
+        setSeriesBanner("");
+      }
+    } catch (err: any) {
+      console.error(err);
+      toast.error(err.message || "Failed to create series");
+    } finally {
+      setSeriesSubmitting(false);
+    }
+  };
 
   // Fetch quick stats, categories, and series on mount
   const fetchInitialData = async () => {
@@ -430,7 +471,19 @@ export default function UploadVideoView() {
 
                     {/* Series Selection (Optional) */}
                     <div className="flex flex-col gap-2">
-                      <label className="text-xs font-bold text-zinc-400">Series (Optional)</label>
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-zinc-400">Series (Optional)</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSeriesCategoryId(categoryId || categories[0]?.id || "");
+                            setIsSeriesModalOpen(true);
+                          }}
+                          className="text-[11px] font-bold text-[#e0b343] hover:underline cursor-pointer flex items-center gap-1"
+                        >
+                          + New Series
+                        </button>
+                      </div>
                       <select
                         value={selectedSeriesId}
                         onChange={(e) => {
@@ -972,6 +1025,104 @@ export default function UploadVideoView() {
                 Save Changes
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Create Series Modal ───────────────────────── */}
+      {isSeriesModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-3xl p-6 w-full max-w-lg shadow-2xl relative text-left">
+            <button
+              onClick={() => setIsSeriesModalOpen(false)}
+              className="absolute top-6 right-6 text-zinc-500 hover:text-white transition-colors cursor-pointer"
+            >
+              <FiX size={18} />
+            </button>
+
+            <h3 className="text-base font-bold text-white">Create New Series</h3>
+
+            <form onSubmit={handleCreateSeriesSubmit} className="mt-6 space-y-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-bold text-zinc-400">Series Title *</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Stranger Nights, Love in Paris"
+                  value={seriesTitle}
+                  onChange={(e) => setSeriesTitle(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-800/80 rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] text-sm font-semibold text-white placeholder-zinc-600"
+                  required
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-bold text-zinc-400">Description</label>
+                <textarea
+                  placeholder="Short summary of this series..."
+                  value={seriesDescription}
+                  onChange={(e) => setSeriesDescription(e.target.value)}
+                  rows={3}
+                  className="w-full bg-zinc-900 border border-zinc-800/80 rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] text-sm font-semibold text-white placeholder-zinc-600 resize-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-bold text-zinc-400">Category *</label>
+                <select
+                  value={seriesCategoryId}
+                  onChange={(e) => setSeriesCategoryId(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-800/80 rounded-2xl py-2.5 px-4 focus:outline-none focus:border-[#e0b343] text-sm font-semibold text-white"
+                  required
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-zinc-400">Thumbnail Image URL</label>
+                  <input
+                    type="url"
+                    placeholder="https://..."
+                    value={seriesThumbnail}
+                    onChange={(e) => setSeriesThumbnail(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800/80 rounded-2xl py-2 px-3 text-xs font-semibold text-white placeholder-zinc-600 focus:outline-none focus:border-[#e0b343]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-zinc-400">Banner Image URL</label>
+                  <input
+                    type="url"
+                    placeholder="https://..."
+                    value={seriesBanner}
+                    onChange={(e) => setSeriesBanner(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800/80 rounded-2xl py-2 px-3 text-xs font-semibold text-white placeholder-zinc-600 focus:outline-none focus:border-[#e0b343]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setIsSeriesModalOpen(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-zinc-800 text-xs font-bold text-zinc-400 hover:bg-zinc-900 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={seriesSubmitting}
+                  className="flex-1 py-2.5 rounded-xl bg-[#e0b343] hover:bg-[#c5a85a] text-zinc-950 text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {seriesSubmitting ? <LuLoader size={14} className="animate-spin" /> : null}
+                  Create Series
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

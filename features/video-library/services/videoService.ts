@@ -58,14 +58,31 @@ export const getCategories = async (): Promise<CategoryOption[]> => {
 
 export const getSeriesList = async (): Promise<SeriesOption[]> => {
   try {
-    const response = await apiClient.get<{ success: boolean; data: SeriesOption[] }>("/series");
-    if (response.data?.data) {
-      return response.data.data;
+    const response = await apiClient.get<{ success: boolean; data: any }>("/series");
+    const resData = response.data?.data;
+    if (Array.isArray(resData)) {
+      return resData;
+    }
+    if (resData && Array.isArray(resData.data)) {
+      return resData.data;
     }
   } catch (e) {
     console.warn("Failed to fetch series list:", e);
   }
   return [];
+};
+
+export interface CreateSeriesPayload {
+  title: string;
+  description: string;
+  thumbnail: string;
+  bannerUrl: string;
+  categoryId: string;
+}
+
+export const createSeries = async (payload: CreateSeriesPayload): Promise<SeriesOption> => {
+  const response = await apiClient.post<{ success: boolean; data: SeriesOption }>("/series", payload);
+  return response.data?.data;
 };
 
 export const uploadRealVideo = async (

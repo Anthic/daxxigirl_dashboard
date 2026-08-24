@@ -20,7 +20,7 @@ import React, {
   useEffect,
   useCallback,
 } from "react";
-import { FiX, FiPlay, FiVolume2, FiVolumeX } from "react-icons/fi";
+import { FiX, FiPlay, FiVolume2, FiVolumeX, FiSettings, FiCheck } from "react-icons/fi";
 import { LuLoader } from "react-icons/lu";
 import Hls from "hls.js";
 
@@ -54,6 +54,13 @@ interface VideoPreviewModalProps {
 
 type Stage = "thumbnail" | "trailer" | "full";
 
+export interface QualityLevel {
+  id: number;
+  label: string;
+  height?: number;
+  bitrate?: number;
+}
+
 // ─── Small helper badge ───────────────────────────────────────────────────────
 function EncodingBadge({ status }: { status?: string }) {
   if (!status) return null;
@@ -81,6 +88,12 @@ export default function VideoPreviewModal({
   const [muted, setMuted] = useState(true);
   const [showWatchBtn, setShowWatchBtn] = useState(false);
 
+  // Quality / Resolution States
+  const [qualityLevels, setQualityLevels] = useState<QualityLevel[]>([]);
+  const [selectedQuality, setSelectedQuality] = useState<number>(-1); // -1 = Auto
+  const [currentResolution, setCurrentResolution] = useState<string>("1080p");
+  const [isQualityMenuOpen, setIsQualityMenuOpen] = useState(false);
+
   // refs for the two video elements
   const trailerRef = useRef<HTMLVideoElement>(null);
   const fullRef    = useRef<HTMLVideoElement>(null);
@@ -97,6 +110,10 @@ export default function VideoPreviewModal({
     setStage("thumbnail");
     setMuted(true);
     setShowWatchBtn(false);
+    setQualityLevels([]);
+    setSelectedQuality(-1);
+    setCurrentResolution("1080p");
+    setIsQualityMenuOpen(false);
   }, [video?.id]);
 
   // ── Stage 2: play trailer ─────────────────────────────────────────────────
@@ -129,27 +146,59 @@ export default function VideoPreviewModal({
         });
         hls.loadSource(video.hlsUrl);
         hls.attachMedia(el);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+
+        hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
           el.muted = false;
           el.play().catch(() => {});
+
+          // Extract available resolution levels from HLS manifest
+          if (data.levels && data.levels.length > 0) {
+            const levels: QualityLevel[] = data.levels.map((lvl, index) => ({
+              id: index,
+              label: lvl.height ? `${lvl.height}p` : `Level ${index + 1}`,
+              height: lvl.height,
+              bitrate: lvl.bitrate,
+            }));
+            // Sort high to low
+            levels.sort((a, b) => (b.height || 0) - (a.height || 0));
+            setQualityLevels(levels);
+            if (levels[0]?.label) setCurrentResolution(levels[0].label);
+          }
         });
+
+        // Listen for adaptive level switch
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
+          const lvl = hls.levels[data.level];
+          if (lvl && lvl.height) {
+            setCurrentResolution(`${lvl.height}p`);
+          }
+        });
+
         hlsRef.current = hls;
       } else if (el.canPlayType("application/vnd.apple.mpegurl")) {
         // Safari — native HLS support
         el.src = video.hlsUrl;
         el.muted = false;
         el.play().catch(() => {});
+        setQualityLevels([
+          { id: -1, label: "Auto (Adaptive)" },
+          { id: 1, label: "1080p Full HD" },
+          { id: 2, label: "720p HD" },
+        ]);
+        setCurrentResolution("1080p");
       } else if (video.previewUrl) {
         // No HLS support at all — use raw mp4 fallback
         el.src = video.previewUrl;
         el.muted = false;
         el.play().catch(() => {});
+        setCurrentResolution("1080p (MP4)");
       }
     } else if (video.previewUrl) {
       // No hlsUrl yet (still encoding) — use raw mp4
       el.src = video.previewUrl;
       el.muted = false;
       el.play().catch(() => {});
+      setCurrentResolution("1080p (MP4)");
     }
 
     // Cleanup HLS instance when unmounting / stage changes
@@ -158,6 +207,26 @@ export default function VideoPreviewModal({
       hlsRef.current = null;
     };
   }, [stage, video?.id]);
+
+  // Handle Quality change
+  const handleQualitySelect = (qualityId: number) => {
+    setSelectedQuality(qualityId);
+    setIsQualityMenuOpen(false);
+
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = qualityId;
+      if (qualityId === -1) {
+        // Auto
+        const currentLvl = hlsRef.current.levels[hlsRef.current.currentLevel];
+        setCurrentResolution(currentLvl ? `${currentLvl.height}p (Auto)` : "Auto");
+      } else {
+        const selected = qualityLevels.find((q) => q.id === qualityId);
+        if (selected) {
+          setCurrentResolution(selected.label);
+        }
+      }
+    }
+  };
 
   // Sync mute state to trailer video element
   useEffect(() => {
@@ -322,7 +391,58 @@ export default function VideoPreviewModal({
                 playsInline
                 className="w-full h-full object-contain bg-black"
               />
-              {/* hls.js sets .src programmatically in the useEffect above */}
+
+              {/* Quality / Resolution Selector Button & Menu */}
+              <div className="absolute top-3 right-3 z-30">
+                <button
+                  type="button"
+                  onClick={() => setIsQualityMenuOpen(!isQualityMenuOpen)}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white text-[11px] font-bold backdrop-blur-md shadow-lg transition-all cursor-pointer"
+                >
+                  <FiSettings size={12} className={isQualityMenuOpen ? "text-[#e0b343] rotate-45 transition-transform" : "text-zinc-400"} />
+                  <span>{currentResolution}</span>
+                </button>
+
+                {/* Quality Dropdown Popover */}
+                {isQualityMenuOpen && (
+                  <div className="absolute top-9 right-0 z-40 w-44 bg-zinc-950/95 border border-zinc-800 rounded-2xl p-1.5 shadow-2xl backdrop-blur-xl flex flex-col gap-1 text-left">
+                    <div className="px-2.5 py-1 text-[10px] font-bold text-zinc-500 uppercase tracking-wider border-b border-zinc-800/80">
+                      Select Quality
+                    </div>
+
+                    {/* Auto Option */}
+                    <button
+                      type="button"
+                      onClick={() => handleQualitySelect(-1)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                        selectedQuality === -1
+                          ? "bg-[#e0b343]/15 text-[#e0b343]"
+                          : "text-zinc-300 hover:bg-zinc-800/60"
+                      }`}
+                    >
+                      <span>Auto (Adaptive)</span>
+                      {selectedQuality === -1 && <FiCheck size={13} />}
+                    </button>
+
+                    {/* Extracted / Available Quality Levels */}
+                    {qualityLevels.map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => handleQualitySelect(lvl.id)}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          selectedQuality === lvl.id
+                            ? "bg-[#e0b343]/15 text-[#e0b343]"
+                            : "text-zinc-300 hover:bg-zinc-800/60"
+                        }`}
+                      >
+                        <span>{lvl.label}</span>
+                        {selectedQuality === lvl.id && <FiCheck size={13} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

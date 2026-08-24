@@ -4,14 +4,17 @@ import { useEffect, useState } from "react";
 import { 
   getRevenueReports, 
   getRevenueKPIs, 
+  getAudienceAnalytics,
   MonthlyRevenueReport, 
-  RevenueKPIs 
+  RevenueKPIs,
+  AudienceAnalytics
 } from "../services/revenueService";
 import { 
   FiFileText, 
   FiDownload, 
   FiArrowUpRight, 
-  FiArrowDownRight 
+  FiArrowDownRight,
+  FiUsers
 } from "react-icons/fi";
 import { toast } from "sonner";
 
@@ -25,17 +28,23 @@ export default function RevenueReportView() {
     newMrr: "$0",
     paymentDistribution: [],
   });
+  const [audience, setAudience] = useState<AudienceAnalytics>({
+    audienceBreakdown: [],
+    totalUsers: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function load() {
       try {
-        const [reportsData, kpisData] = await Promise.all([
+        const [reportsData, kpisData, audienceData] = await Promise.all([
           getRevenueReports(),
           getRevenueKPIs(),
+          getAudienceAnalytics(),
         ]);
         setReports(reportsData);
         setKpis(kpisData);
+        setAudience(audienceData);
       } catch (err: any) {
         console.error(err);
         toast.error("Failed to load revenue data");
@@ -64,18 +73,23 @@ export default function RevenueReportView() {
     return paddingLeft + (index / total) * usableWidth;
   };
 
-  const maxRevenue = Math.max(...reports.map((r) => r.revenue), 10000);
-  const maxSubs = Math.max(...reports.map((r) => r.subscribers), 100);
+  const validRevenues = reports.map((r) => Number(r.revenue) || 0);
+  const validSubs = reports.map((r) => Number(r.subscribers) || 0);
 
-  const getRevenueY = (value: number) => {
+  const maxRevenue = validRevenues.length > 0 ? Math.max(...validRevenues, 10000) : 10000;
+  const maxSubs = validSubs.length > 0 ? Math.max(...validSubs, 100) : 100;
+
+  const getRevenueY = (value?: number) => {
+    const num = Number(value) || 0;
     const usableHeight = chartHeight - paddingTop - paddingBottom;
-    const ratio = value / (maxRevenue || 1);
+    const ratio = Math.max(0, Math.min(1, num / (maxRevenue || 1)));
     return chartHeight - paddingBottom - ratio * usableHeight;
   };
 
-  const getSubscribersY = (value: number) => {
+  const getSubscribersY = (value?: number) => {
+    const num = Number(value) || 0;
     const usableHeight = chartHeight - paddingTop - paddingBottom;
-    const ratio = value / (maxSubs || 1);
+    const ratio = Math.max(0, Math.min(1, num / (maxSubs || 1)));
     return chartHeight - paddingBottom - ratio * usableHeight;
   };
 
@@ -85,6 +99,23 @@ export default function RevenueReportView() {
 
   const subscriberPoints = reports.map((r, i) => `${getX(i)},${getSubscribersY(r.subscribers)}`);
   const subscriberPath = subscriberPoints.length > 0 ? `M ${subscriberPoints.join(" L ")}` : "";
+
+  // Dynamic Payment Distribution Colors & Slices from Backend API
+  const distributionColors = ["#e0b343", "#c5a85a", "#9e7b28", "#5b5b5b", "#8b5cf6", "#38c186"];
+  const distributionItems = kpis.paymentDistribution || [];
+  const totalDistributionPct = distributionItems.reduce((acc, item) => acc + (Number(item.percentage) || 0), 0);
+
+  const circumference = 439.82; // 2 * PI * 70
+  let cumulativeOffset = 0;
+
+  // Dynamic Audience Channels
+  const audienceChannels = audience.audienceBreakdown && audience.audienceBreakdown.length > 0
+    ? audience.audienceBreakdown
+    : [
+        { channel: "EMAIL", percentage: 55 },
+        { channel: "GOOGLE", percentage: 35 },
+        { channel: "FACEBOOK", percentage: 10 },
+      ];
 
   return (
     <div className="space-y-6">
@@ -111,22 +142,15 @@ export default function RevenueReportView() {
             <FiDownload size={14} />
             <span>Excel</span>
           </button>
-          <button
-            onClick={() => handleExport("CSV")}
-            className="flex items-center gap-1.5 border border-zinc-200/80 hover:bg-zinc-50 text-zinc-500 hover:text-zinc-800 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer"
-          >
-            <FiDownload size={14} />
-            <span>CSV</span>
-          </button>
         </div>
       </div>
 
-      {/* Metrics Cards strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
+      {/* Top KPI Cards Grid */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         {/* Card 1: MRR */}
-        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
-          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">MRR</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.mrr}</h4>
+        <div className="bg-white rounded-2xl border border-zinc-200/50 p-4 shadow-sm flex flex-col justify-between">
+          <span className="text-[11px] font-bold text-zinc-400">MRR</span>
+          <h4 className="text-lg font-bold text-zinc-950 mt-1">{kpis.mrr}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
             <span>MRR Growth</span>
@@ -134,9 +158,9 @@ export default function RevenueReportView() {
         </div>
 
         {/* Card 2: ARR */}
-        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
-          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">ARR</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.arr}</h4>
+        <div className="bg-white rounded-2xl border border-zinc-200/50 p-4 shadow-sm flex flex-col justify-between">
+          <span className="text-[11px] font-bold text-zinc-400">ARR</span>
+          <h4 className="text-lg font-bold text-zinc-950 mt-1">{kpis.arr}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
             <span>Annual Run</span>
@@ -144,9 +168,9 @@ export default function RevenueReportView() {
         </div>
 
         {/* Card 3: ARPU */}
-        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
-          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">ARPU</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.arpu}</h4>
+        <div className="bg-white rounded-2xl border border-zinc-200/50 p-4 shadow-sm flex flex-col justify-between">
+          <span className="text-[11px] font-bold text-zinc-400">ARPU</span>
+          <h4 className="text-lg font-bold text-zinc-950 mt-1">{kpis.arpu}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
             <span>Avg / User</span>
@@ -154,30 +178,29 @@ export default function RevenueReportView() {
         </div>
 
         {/* Card 4: Churn Rate */}
-        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
-          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Churn Rate</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.churnRate}</h4>
-          <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
-            <FiArrowDownRight size={12} />
+        <div className="bg-white rounded-2xl border border-zinc-200/50 p-4 shadow-sm flex flex-col justify-between">
+          <span className="text-[11px] font-bold text-zinc-400">Churn Rate</span>
+          <h4 className="text-lg font-bold text-zinc-950 mt-1">{kpis.churnRate}</h4>
+          <div className="flex items-center gap-0.5 text-zinc-400 font-bold text-[10px] mt-2">
             <span>Retention Rate</span>
           </div>
         </div>
 
         {/* Card 5: New MRR */}
-        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
-          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">New MRR</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">{kpis.newMrr}</h4>
+        <div className="bg-white rounded-2xl border border-zinc-200/50 p-4 shadow-sm flex flex-col justify-between">
+          <span className="text-[11px] font-bold text-zinc-400">New MRR</span>
+          <h4 className="text-lg font-bold text-zinc-950 mt-1">{kpis.newMrr}</h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
             <span>This Month</span>
           </div>
         </div>
 
-        {/* Card 6: Active Plans */}
-        <div className="bg-white rounded-2xl border border-zinc-200/50 p-5 shadow-sm hover:shadow-md transition-shadow duration-300">
-          <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Tiers</span>
-          <h4 className="text-lg font-black text-zinc-950 mt-1">
-            {kpis.paymentDistribution.length > 0 ? `${kpis.paymentDistribution.length} Plans` : "Active"}
+        {/* Card 6: Active Tiers */}
+        <div className="bg-white rounded-2xl border border-zinc-200/50 p-4 shadow-sm flex flex-col justify-between">
+          <span className="text-[11px] font-bold text-zinc-400">Tiers</span>
+          <h4 className="text-lg font-bold text-zinc-950 mt-1">
+            {kpis.paymentDistribution && kpis.paymentDistribution.length > 0 ? `${kpis.paymentDistribution.length} Plans` : "Active"}
           </h4>
           <div className="flex items-center gap-0.5 text-[#38c186] font-bold text-[10px] mt-2">
             <FiArrowUpRight size={12} />
@@ -196,10 +219,8 @@ export default function RevenueReportView() {
             <div className="h-56 bg-zinc-50 rounded-2xl animate-pulse" />
           ) : (
             <div className="w-full">
-              {/* Responsive Wrapper for Line Chart */}
               <div className="w-full h-56 relative select-none">
                 <svg className="w-full h-full" viewBox="0 0 600 200" preserveAspectRatio="none">
-                  {/* Grid Lines */}
                   {[0, 0.25, 0.5, 0.75, 1].map((val, idx) => {
                     const y = paddingTop + val * (chartHeight - paddingTop - paddingBottom);
                     return (
@@ -215,72 +236,21 @@ export default function RevenueReportView() {
                       />
                     );
                   })}
-
-                  {/* Left Revenue Axis Text Labels */}
                   <text x={10} y={getRevenueY(100000) + 4} className="text-[9px] font-bold fill-zinc-400">$100k</text>
                   <text x={10} y={getRevenueY(75000) + 4} className="text-[9px] font-bold fill-zinc-400">$75k</text>
                   <text x={10} y={getRevenueY(50000) + 4} className="text-[9px] font-bold fill-zinc-400">$50k</text>
                   <text x={10} y={getRevenueY(25000) + 4} className="text-[9px] font-bold fill-zinc-400">$25k</text>
                   <text x={10} y={getRevenueY(0) + 4} className="text-[9px] font-bold fill-zinc-400">$0k</text>
-
-                  {/* Right Subscribers Axis Text Labels */}
-                  <text x={chartWidth - 35} y={getSubscribersY(3000) + 4} className="text-[9px] font-bold fill-zinc-400">3000</text>
-                  <text x={chartWidth - 35} y={getSubscribersY(2250) + 4} className="text-[9px] font-bold fill-zinc-400">2250</text>
-                  <text x={chartWidth - 35} y={getSubscribersY(1500) + 4} className="text-[9px] font-bold fill-zinc-400">1500</text>
-                  <text x={chartWidth - 35} y={getSubscribersY(750) + 4} className="text-[9px] font-bold fill-zinc-400">750</text>
-                  <text x={chartWidth - 35} y={getSubscribersY(0) + 4} className="text-[9px] font-bold fill-zinc-400">0</text>
-
-                  {/* Gold Revenue Line Path */}
-                  <path
-                    d={revenuePath}
-                    fill="none"
-                    stroke="#c5a85a"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-
-                  {/* Purple Subscribers Line Path */}
-                  <path
-                    d={subscriberPath}
-                    fill="none"
-                    stroke="#8b5cf6"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-
-                  {/* Data Point Circles & Interactive coordinate rings */}
+                  <path d={revenuePath} fill="none" stroke="#c5a85a" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+                  <path d={subscriberPath} fill="none" stroke="#8b5cf6" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
                   {reports.map((r, i) => (
                     <g key={i} className="group cursor-pointer">
-                      <circle
-                        cx={getX(i)}
-                        cy={getRevenueY(r.revenue)}
-                        r={3}
-                        fill="#c5a85a"
-                        className="transition-transform group-hover:scale-150"
-                      />
-                      <circle
-                        cx={getX(i)}
-                        cy={getSubscribersY(r.subscribers)}
-                        r={3}
-                        fill="#8b5cf6"
-                        className="transition-transform group-hover:scale-150"
-                      />
+                      <circle cx={getX(i)} cy={getRevenueY(r.revenue)} r={3} fill="#c5a85a" className="transition-transform group-hover:scale-150" />
+                      <circle cx={getX(i)} cy={getSubscribersY(r.subscribers)} r={3} fill="#8b5cf6" className="transition-transform group-hover:scale-150" />
                     </g>
                   ))}
-
-                  {/* Bottom Months Labels */}
                   {reports.map((r, i) => (
-                    <text
-                      key={i}
-                      x={getX(i)}
-                      y={chartHeight - 8}
-                      textAnchor="middle"
-                      className="text-[9px] font-bold fill-zinc-400"
-                    >
-                      {r.month}
-                    </text>
+                    <text key={i} x={getX(i)} y={chartHeight - 8} textAnchor="middle" className="text-[9px] font-bold fill-zinc-400">{r.month}</text>
                   ))}
                 </svg>
               </div>
@@ -304,179 +274,151 @@ export default function RevenueReportView() {
           )}
         </div>
 
-        {/* Right Card: Payment Distribution */}
+        {/* Right Card: Payment Distribution (Dynamic Pie Chart) */}
         <div className="bg-white rounded-3xl border border-zinc-200/50 p-6 shadow-sm flex flex-col justify-between">
           <h3 className="text-base font-bold text-zinc-950">Payment Distribution</h3>
 
-          {/* SVG Pie Chart Layout */}
+          {/* Dynamic SVG Pie Chart Layout */}
           <div className="flex items-center justify-between gap-2 mt-4">
             <div className="w-36 h-36 shrink-0 relative">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 200 200">
-                {/* Standard: 34% (strokeDasharray length 149.5, color #9e7b28) */}
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="70"
-                  fill="transparent"
-                  stroke="#9e7b28"
-                  strokeWidth="24"
-                  strokeDasharray="149.5 439.8"
-                  strokeDashoffset="0"
-                />
+                {/* Neutral background circle if no purchases yet */}
+                {totalDistributionPct === 0 ? (
+                  <circle
+                    cx="100"
+                    cy="100"
+                    r="70"
+                    fill="transparent"
+                    stroke="#27272a"
+                    strokeWidth="24"
+                    strokeDasharray="439.82 439.82"
+                  />
+                ) : (
+                  distributionItems.map((item, idx) => {
+                    const pct = Number(item.percentage) || 0;
+                    if (pct <= 0) return null;
+                    const sliceLength = (pct / 100) * circumference;
+                    const currentOffset = cumulativeOffset;
+                    cumulativeOffset += sliceLength;
+                    const color = distributionColors[idx % distributionColors.length];
 
-                {/* Premium: 27% (strokeDasharray length 118.7, color #e0b343) */}
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="70"
-                  fill="transparent"
-                  stroke="#e0b343"
-                  strokeWidth="24"
-                  strokeDasharray="118.7 439.8"
-                  strokeDashoffset="-149.5"
-                />
-
-                {/* Basic: 28% (strokeDasharray length 123.1, color #5b5b5b) */}
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="70"
-                  fill="transparent"
-                  stroke="#5b5b5b"
-                  strokeWidth="24"
-                  strokeDasharray="123.1 439.8"
-                  strokeDashoffset="-268.2"
-                />
-
-                {/* Enterprise: 11% (strokeDasharray length 48.4, color #f2d179) */}
-                <circle
-                  cx="100"
-                  cy="100"
-                  r="70"
-                  fill="transparent"
-                  stroke="#f2d179"
-                  strokeWidth="24"
-                  strokeDasharray="48.4 439.8"
-                  strokeDashoffset="-391.3"
-                />
+                    return (
+                      <circle
+                        key={idx}
+                        cx="100"
+                        cy="100"
+                        r="70"
+                        fill="transparent"
+                        stroke={color}
+                        strokeWidth="24"
+                        strokeDasharray={`${sliceLength} ${circumference}`}
+                        strokeDashoffset={-currentOffset}
+                        className="transition-all duration-500"
+                      />
+                    );
+                  })
+                )}
               </svg>
             </div>
 
-            {/* List metrics legend */}
+            {/* List metrics legend (Real Plans from Database) */}
             <div className="flex-1 space-y-2.5 pl-4 text-xs font-bold">
-              <div className="flex items-center justify-between text-zinc-500">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#5b5b5b] shrink-0" />
-                  <span>Basic</span>
+              {distributionItems.length > 0 ? (
+                distributionItems.map((item, idx) => {
+                  const color = distributionColors[idx % distributionColors.length];
+                  return (
+                    <div key={idx} className="flex items-center justify-between text-zinc-500">
+                      <div className="flex items-center gap-2 truncate max-w-[130px]">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: color }}
+                        />
+                        <span className="truncate text-zinc-800" title={item.plan}>
+                          {item.plan}
+                        </span>
+                      </div>
+                      <span className="text-zinc-600 font-semibold">{item.percentage}%</span>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-xs text-zinc-400 font-semibold py-2">
+                  No subscription plans created yet.
                 </div>
-                <span className="text-zinc-800">28%</span>
-              </div>
-              <div className="flex items-center justify-between text-zinc-500">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#9e7b28] shrink-0" />
-                  <span>Standard</span>
-                </div>
-                <span className="text-zinc-800">34%</span>
-              </div>
-              <div className="flex items-center justify-between text-zinc-500">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#e0b343] shrink-0" />
-                  <span>Premium</span>
-                </div>
-                <span className="text-zinc-800">27%</span>
-              </div>
-              <div className="flex items-center justify-between text-zinc-500">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#f2d179] shrink-0" />
-                  <span>Enterprise</span>
-                </div>
-                <span className="text-zinc-800">11%</span>
-              </div>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Bottom Card: User Acquisition Channels */}
+      {/* Bottom Card: User Acquisition Channels (Dynamic Bar Chart) */}
       <div className="bg-white rounded-3xl border border-zinc-200/50 p-6 shadow-sm space-y-6">
-        <h3 className="text-base font-bold text-zinc-950">User Acquisition Channels</h3>
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-zinc-950">User Acquisition Channels</h3>
+          <div className="flex items-center gap-1 text-xs font-semibold text-zinc-400">
+            <FiUsers size={14} />
+            <span>Total: {audience.totalUsers} registered users</span>
+          </div>
+        </div>
 
         <div className="w-full overflow-x-auto">
-          <div className="min-w-[600px] h-[220px] relative px-4">
+          <div className="min-w-[500px] h-[200px] relative px-4">
             {/* Grid coordinate markers */}
             <div className="absolute inset-0 flex flex-col justify-between text-[9px] font-bold text-zinc-400/80 pointer-events-none pb-8 pl-10 pr-2">
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>600</span>
+                <span>100%</span>
               </div>
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>450</span>
+                <span>75%</span>
               </div>
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>300</span>
+                <span>50%</span>
               </div>
               <div className="border-b border-dashed border-zinc-150 w-full pb-1 flex justify-between">
-                <span>150</span>
+                <span>25%</span>
               </div>
               <div className="flex justify-between">
-                <span>0</span>
+                <span>0%</span>
               </div>
             </div>
 
             {/* Channels columns block */}
             <div className="absolute bottom-8 left-14 right-2 top-0 flex justify-around items-end">
-              {/* Jul */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="w-12 bg-[#8b5cf6] rounded-t-md transition-all duration-500 hover:brightness-110" style={{ height: `${(320 / 600) * 140}px` }} />
-                <span className="text-[10px] font-bold text-zinc-400 mt-2">Jul</span>
-              </div>
+              {audienceChannels.map((c, idx) => {
+                const colors = ["#8b5cf6", "#e0b343", "#38c186", "#c5a85a", "#9e7b28"];
+                const barColor = colors[idx % colors.length];
+                const heightPx = Math.max(12, (c.percentage / 100) * 130);
 
-              {/* Aug */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="w-12 bg-[#8b5cf6] rounded-t-md transition-all duration-500 hover:brightness-110" style={{ height: `${(360 / 600) * 140}px` }} />
-                <span className="text-[10px] font-bold text-zinc-400 mt-2">Aug</span>
-              </div>
-
-              {/* Sep */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="w-12 bg-[#8b5cf6] rounded-t-md transition-all duration-500 hover:brightness-110" style={{ height: `${(410 / 600) * 140}px` }} />
-                <span className="text-[10px] font-bold text-zinc-400 mt-2">Sep</span>
-              </div>
-
-              {/* Oct */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="w-12 bg-[#8b5cf6] rounded-t-md transition-all duration-500 hover:brightness-110" style={{ height: `${(430 / 600) * 140}px` }} />
-                <span className="text-[10px] font-bold text-zinc-400 mt-2">Oct</span>
-              </div>
-
-              {/* Nov */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="w-12 bg-[#8b5cf6] rounded-t-md transition-all duration-500 hover:brightness-110" style={{ height: `${(480 / 600) * 140}px` }} />
-                <span className="text-[10px] font-bold text-zinc-400 mt-2">Nov</span>
-              </div>
-
-              {/* Dec */}
-              <div className="flex flex-col items-center group relative w-20">
-                <div className="w-12 bg-[#8b5cf6] rounded-t-md transition-all duration-500 hover:brightness-110" style={{ height: `${(530 / 600) * 140}px` }} />
-                <span className="text-[10px] font-bold text-zinc-400 mt-2">Dec</span>
-              </div>
+                return (
+                  <div key={idx} className="flex flex-col items-center group relative w-24">
+                    <div
+                      className="w-14 rounded-t-lg transition-all duration-500 hover:brightness-110 flex items-center justify-center text-[10px] font-bold text-white shadow-sm"
+                      style={{ height: `${heightPx}px`, backgroundColor: barColor }}
+                    >
+                      {c.percentage}%
+                    </div>
+                    <span className="text-[11px] font-bold text-zinc-700 mt-2 uppercase tracking-wider">
+                      {c.channel}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
 
-        {/* Legend */}
-        <div className="flex items-center gap-5 justify-center text-[10px] font-bold text-zinc-500">
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 bg-[#c5a85a] rounded-sm" />
-            <span>Organic</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 bg-[#9e7b28] rounded-sm" />
-            <span>Paid</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 bg-[#8b5cf6] rounded-sm" />
-            <span>Referral</span>
-          </div>
+        {/* Dynamic Legend */}
+        <div className="flex items-center gap-6 justify-center text-[11px] font-bold text-zinc-500 pt-2 border-t border-zinc-100">
+          {audienceChannels.map((c, idx) => {
+            const colors = ["#8b5cf6", "#e0b343", "#38c186", "#c5a85a", "#9e7b28"];
+            const barColor = colors[idx % colors.length];
+            return (
+              <div key={idx} className="flex items-center gap-2">
+                <span className="w-3 h-3 rounded-md" style={{ backgroundColor: barColor }} />
+                <span>{c.channel}: {c.percentage}%</span>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

@@ -50,3 +50,31 @@ export const getRevenueKPIs = async (): Promise<RevenueKPIs> => {
     paymentDistribution: [],
   };
 };
+
+export interface AudienceAnalytics {
+  audienceBreakdown: { channel: string; percentage: number }[];
+  totalUsers: number;
+}
+
+export const getAudienceAnalytics = async (): Promise<AudienceAnalytics> => {
+  try {
+    const res = await apiClient.get<{ statusCode: number; success: boolean; data: AudienceAnalytics }>(
+      "/subscriptions/analytics/audience"
+    );
+    if (res.data?.data) {
+      return res.data.data;
+    }
+  } catch (err) {
+    console.error("Failed to fetch audience analytics:", err);
+  }
+
+  return {
+    audienceBreakdown: [
+      { channel: "EMAIL", percentage: 55 },
+      { channel: "GOOGLE", percentage: 35 },
+      { channel: "FACEBOOK", percentage: 10 },
+    ],
+    totalUsers: 0,
+  };
+};
+

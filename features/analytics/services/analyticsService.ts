@@ -76,3 +76,30 @@ export const getEngagementStats = async (): Promise<EngagementStat> => {
     }
   );
 };
+
+export interface AnalyticsOverview {
+  totalViews: number;
+  watchHours: string;
+  avgSession: string;
+  completionRate: string;
+}
+
+export const getAnalyticsOverview = async (): Promise<AnalyticsOverview> => {
+  try {
+    const res = await apiClient.get<{ statusCode: number; success: boolean; data: AnalyticsOverview }>(
+      "/videos/analytics/overview"
+    );
+    if (res.data?.data) {
+      return res.data.data;
+    }
+  } catch (err) {
+    console.error("Failed to fetch analytics overview:", err);
+  }
+  return {
+    totalViews: 0,
+    watchHours: "0 hours",
+    avgSession: "0 min",
+    completionRate: "0.0%",
+  };
+};
+

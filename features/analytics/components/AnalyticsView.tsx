@@ -7,11 +7,13 @@ import {
   getSubscriberGrowth, 
   getRegionStats, 
   getEngagementStats,
+  getAnalyticsOverview,
   MonthlyTrend,
   ContentReportItem,
   SubscriberGrowthPoint,
   RegionStat,
-  EngagementStat
+  EngagementStat,
+  AnalyticsOverview
 } from "../services/analyticsService";
 import { 
   FiEye, 
@@ -24,8 +26,8 @@ import {
   FiBookmark, 
   FiRefreshCw, 
   FiStar,
-  FiArrowUpRight,
-  FiArrowDownRight
+  FiArrowUpRight, 
+  FiArrowDownRight 
 } from "react-icons/fi";
 
 export default function AnalyticsView() {
@@ -33,6 +35,12 @@ export default function AnalyticsView() {
   
   // States
   const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState<AnalyticsOverview>({
+    totalViews: 0,
+    watchHours: "0 hours",
+    avgSession: "0 min",
+    completionRate: "0.0%",
+  });
   const [monthlyTrends, setMonthlyTrends] = useState<MonthlyTrend[]>([]);
   const [contentReports, setContentReports] = useState<ContentReportItem[]>([]);
   const [subGrowth, setSubGrowth] = useState<SubscriberGrowthPoint[]>([]);
@@ -42,13 +50,15 @@ export default function AnalyticsView() {
   const loadAllStats = async () => {
     setLoading(true);
     try {
-      const [trends, content, growth, geo, eng] = await Promise.all([
+      const [overviewData, trends, content, growth, geo, eng] = await Promise.all([
+        getAnalyticsOverview(),
         getMonthlyViewsTrend(),
         getContentReports(),
         getSubscriberGrowth(),
         getRegionStats(),
         getEngagementStats(),
       ]);
+      setOverview(overviewData);
       setMonthlyTrends(trends);
       setContentReports(content);
       setSubGrowth(growth);
@@ -134,11 +144,17 @@ export default function AnalyticsView() {
                     </div>
                     <span className="text-[#38c186] font-bold text-[10px] flex items-center gap-0.5">
                       <FiArrowUpRight size={12} />
-                      <span>+24.1%</span>
+                      <span>Live</span>
                     </span>
                   </div>
                   <div className="mt-2">
-                    <h4 className="text-lg font-black text-zinc-950">48.2M</h4>
+                    <h4 className="text-lg font-black text-zinc-950">
+                      {overview.totalViews >= 1000000
+                        ? `${(overview.totalViews / 1000000).toFixed(1)}M`
+                        : overview.totalViews >= 1000
+                        ? `${(overview.totalViews / 1000).toFixed(1)}K`
+                        : overview.totalViews.toLocaleString()}
+                    </h4>
                     <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Total Views</p>
                   </div>
                 </div>
@@ -151,11 +167,11 @@ export default function AnalyticsView() {
                     </div>
                     <span className="text-[#38c186] font-bold text-[10px] flex items-center gap-0.5">
                       <FiArrowUpRight size={12} />
-                      <span>+19.7%</span>
+                      <span>Streamed</span>
                     </span>
                   </div>
                   <div className="mt-2">
-                    <h4 className="text-lg font-black text-zinc-950">6.84M</h4>
+                    <h4 className="text-lg font-black text-zinc-950">{overview.watchHours}</h4>
                     <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Watch Hours</p>
                   </div>
                 </div>
@@ -168,11 +184,11 @@ export default function AnalyticsView() {
                     </div>
                     <span className="text-[#38c186] font-bold text-[10px] flex items-center gap-0.5">
                       <FiArrowUpRight size={12} />
-                      <span>+6.3%</span>
+                      <span>Session</span>
                     </span>
                   </div>
                   <div className="mt-2">
-                    <h4 className="text-lg font-black text-zinc-950">42 min</h4>
+                    <h4 className="text-lg font-black text-zinc-950">{overview.avgSession}</h4>
                     <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Avg Session</p>
                   </div>
                 </div>
@@ -183,13 +199,13 @@ export default function AnalyticsView() {
                     <div className="w-8 h-8 rounded-full bg-[#fcf8ed] flex items-center justify-center text-[#c5a85a]">
                       <FiTrendingUp size={16} />
                     </div>
-                    <span className="text-red-500 font-bold text-[10px] flex items-center gap-0.5">
-                      <FiArrowDownRight size={12} />
-                      <span>-1.2%</span>
+                    <span className="text-[#38c186] font-bold text-[10px] flex items-center gap-0.5">
+                      <FiArrowUpRight size={12} />
+                      <span>Retention</span>
                     </span>
                   </div>
                   <div className="mt-2">
-                    <h4 className="text-lg font-black text-zinc-950">68.4%</h4>
+                    <h4 className="text-lg font-black text-zinc-950">{overview.completionRate}</h4>
                     <p className="text-[10px] font-bold text-zinc-400 mt-0.5">Completion Rate</p>
                   </div>
                 </div>
